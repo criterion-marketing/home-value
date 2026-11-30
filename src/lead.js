@@ -523,11 +523,13 @@ export function buildLeadPayload(fields, smsConsent, utm, extra = {}) {
   const when = typeof extra.submitted_at === "string" && extra.submitted_at
     ? extra.submitted_at.slice(0, 40)
     : new Date().toISOString();
-  return {
+  const phone = (fields.phone ?? "").trim();
+  const email = (fields.email ?? "").trim();
+  const payload = {
     name: (fields.name ?? "").trim() || null,
     address: composed || String(fields.address ?? "").trim(),
-    phone: (fields.phone ?? "").trim(),
-    email: (fields.email ?? "").trim() || null,
+    phone,
+    email: email || null,
     timeline: choiceOrNull("timeline", fields.timeline),
     notes: (fields.notes ?? "").trim() || null,
     sms_consent: smsConsent === true,
@@ -550,4 +552,9 @@ export function buildLeadPayload(fields, smsConsent, utm, extra = {}) {
     submitted_at: when,
     form_step: step,
   };
+  // Apps Script rejects phone: "" with phone_invalid. Omit a blank phone, and
+  // omit a blank email, so a contact row can be phone-only or email-only.
+  if (!payload.phone) delete payload.phone;
+  if (!payload.email) delete payload.email;
+  return payload;
 }

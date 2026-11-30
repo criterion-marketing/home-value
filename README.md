@@ -33,7 +33,7 @@ The form sends one `POST` with `Content-Type: text/plain` and a JSON body, so br
 
 The body carries these fields, in this order:
 
-`name`, `address`, `phone`, `email`, `timeline`, `notes`, `sms_consent`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `src`, `page_url`, `referrer`, `user_agent`, `company_website` (hidden spam trap; must be empty), `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`, `id`, `code`, `submitted_at`, `form_step`
+`name`, `address`, `phone` (omitted when blank), `email` (omitted when blank), `timeline`, `notes`, `sms_consent`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `src`, `page_url`, `referrer`, `user_agent`, `company_website` (hidden spam trap; must be empty), `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`, `id`, `code`, `submitted_at`, `form_step`
 
 `address` is the full line, `street, city, ST ZIP`, so existing columns keep working. `street`, `city`, `state`, and `zip` stay after the quiz keys. `id`, `code`, `submitted_at`, and `form_step` are last so a script that writes values by position does not shift the existing columns.
 
@@ -60,7 +60,9 @@ Lookup and the four trailing columns (`id`, `code`, `submitted_at`, `form_step`)
 
 The page calls `GET ?action=lookup&id=&code=`. A hit returns `found: true` plus `first_name`, `street`, `city`, `state`, and an optional https `sketch`. Anything else, including today's health check `{"ok":true,"service":"criterion-home-value-leads"}`, shows the generic page. The lookup must not return an email address.
 
-Page 1 posts even when phone and email are blank (`form_step` `request`). The script has to accept that row. Page 2 posts again when the visitor gives a phone or an email (`form_step` `contact`).
+Page 1 posts even when phone and email are blank (`form_step` `request`). Those blank fields are left out of the JSON, not sent as `""`. Page 2 posts again when the visitor gives a phone or an email (`form_step` `contact`): a phone-only row has no `email` key, and an email-only row has no `phone` key. The script's `validate_` must accept that. A blank `phone: ""` is what it currently rejects as `phone_invalid`. Replace `validate_` with the function in [`docs/apps-script-home-lookup.gs`](docs/apps-script-home-lookup.gs) before the next deploy: `form_step` `contact` is valid with a phone, an email, or both, and a missing phone is not `phone_invalid` when the email is valid.
+
+The form is drawn immediately. The Apps Script lookup starts from a small script in `<head>` and fills in the greeting when it returns. A previous lookup for that id or code is reused for seven days. The button is not held until the lookup finishes.
 
 If a visitor enters a phone or email on page 2 and then leaves before tapping send, the page sends that contact payload once with `navigator.sendBeacon` (falling back to `fetch` keepalive). The script's existing two-minute repeat drop still applies.
 

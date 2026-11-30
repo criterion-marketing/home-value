@@ -18,6 +18,79 @@
     <meta name="twitter:image" content="__SHARE_IMAGE_URL__" />
     <link rel="canonical" href="__PAGE_URL__" />
     <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="preconnect" href="https://script.google.com" crossorigin />
+    <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
+    <link rel="dns-prefetch" href="https://script.google.com" />
+    <link rel="dns-prefetch" href="https://script.googleusercontent.com" />
+    <script>
+      /* Start the home lookup before the module bundle and fonts load.
+         No owner names or addresses are baked into this page. */
+      (function () {
+        var ENDPOINT = "__LEAD_ENDPOINT__";
+        var CODE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+        var PREFIX = "/home-value/";
+        var TTL = 7 * 24 * 60 * 60 * 1000;
+        window.__homeLookup = { key: "", cached: null, promise: null };
+
+        function pathAfterPrefix(pathname) {
+          var path = pathname || "";
+          if (path === PREFIX.slice(0, -1)) path = "";
+          else if (path.indexOf(PREFIX) === 0) path = path.slice(PREFIX.length);
+          else path = path.replace(/^\//, "");
+          path = path.replace(/\/+$/, "");
+          if (path === "index.html") path = "";
+          return path;
+        }
+
+        function decodeSafe(value) {
+          try { return decodeURIComponent(value); } catch (e) { return value; }
+        }
+
+        function parseCached(raw) {
+          if (!raw) return null;
+          try {
+            var data = JSON.parse(raw);
+            if (!data || data.found !== true) return null;
+            if (typeof data.savedAt === "number" && Date.now() - data.savedAt > TTL) return null;
+            return data;
+          } catch (e) {
+            return null;
+          }
+        }
+
+        var params = new URLSearchParams(location.search);
+        var id = (params.get("id") || "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 80);
+        var code = "";
+        var path = pathAfterPrefix(location.pathname);
+        var card = path.match(/^v\/([^/]+?)(?:\/thanks)?$/);
+        if (card) {
+          var raw = decodeSafe(card[1]);
+          if (CODE_RE.test(raw)) code = raw;
+        }
+        var queryCode = (params.get("code") || "").trim();
+        if (!code && CODE_RE.test(queryCode)) code = queryCode;
+        if (!id && !code) return;
+
+        var key = id ? "hv-lookup:id:" + id : "hv-lookup:code:" + code;
+        window.__homeLookup.key = key;
+        try {
+          window.__homeLookup.cached =
+            parseCached(sessionStorage.getItem(key)) || parseCached(localStorage.getItem(key));
+        } catch (e) {}
+
+        var url = ENDPOINT + (ENDPOINT.indexOf("?") >= 0 ? "&" : "?") + "action=lookup";
+        if (id) url += "&id=" + encodeURIComponent(id);
+        if (code) url += "&code=" + encodeURIComponent(code);
+        window.__homeLookup.promise = fetch(url, {
+          method: "GET",
+          redirect: "follow",
+          credentials: "omit",
+        }).then(function (response) {
+          if (!response.ok) return null;
+          return response.json();
+        }).catch(function () { return null; });
+      })();
+    </script>
   </head>
   <body>
     <div class="page">

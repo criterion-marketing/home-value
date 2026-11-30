@@ -157,6 +157,7 @@ a {
 
 .greet {
   margin: 16px 0 0;
+  min-height: 1.4em;
   font-size: 16px;
   line-height: 1.4;
   color: #3a3f46;
