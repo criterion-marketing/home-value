@@ -1,6 +1,6 @@
 # What's My Home Worth?
 
-Static lead page for Criterion Real Estate LLC, licensed in Connecticut and New York. A visitor answers one question at a time and the page posts the answers to a Google Apps Script web app, which appends one row to the **Web Submissions** tab of the *Criterion Home Value Leads* Google Sheet (owned by dan@durantehomegroup.com). There is no account system, no analytics, and no tracker.
+Static lead page for Criterion Real Estate LLC, licensed in Connecticut and New York. A postcard opens a personalized page when the Apps Script lookup recognizes the mailer `id` or the `/v/{code}` card. Otherwise the page says “Hi there,” and asks for the address. Tapping “Get my free valuation” posts one row, and sending a phone or email on the next page posts a second row, both to the **Web Submissions** tab of the *Criterion Home Value Leads* sheet. There is no account system, no analytics, and no tracker. Owner names and addresses are not stored in this repo.
 
 ## Run locally
 
@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-The dev server listens on [http://127.0.0.1:4321](http://127.0.0.1:4321).
+The dev server listens on [http://127.0.0.1:4321/home-value/](http://127.0.0.1:4321/home-value/).
 
 Production output:
 
@@ -27,19 +27,19 @@ All public settings live in [`site.config.js`](site.config.js):
 | Setting | Purpose |
 | --- | --- |
 | `pageUrl` | Canonical URL, `og:url`, and the absolute share-image URL. Set this to the deployed page, with a trailing slash, then rebuild. |
-| `leadEndpoint` | The Apps Script web app `/exec` URL (deployed as dan@durantehomegroup.com, access "Anyone"). |
+| `leadEndpoint` | The Apps Script web app `/exec` URL (access "Anyone"). POST appends a lead. GET `?action=lookup` reads one home. |
 
 The form sends one `POST` with `Content-Type: text/plain` and a JSON body, so browsers send no CORS preflight. The script returns `{"ok":true}`. If the response can't be read, the page retries once with `mode: "no-cors"`, and the script drops repeats within 2 minutes.
 
 The body carries these fields, in this order:
 
-`name`, `address`, `phone`, `email`, `timeline`, `notes`, `sms_consent`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `src`, `page_url`, `referrer`, `user_agent`, `company_website` (hidden spam trap; must be empty), `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`
+`name`, `address`, `phone`, `email`, `timeline`, `notes`, `sms_consent`, `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `src`, `page_url`, `referrer`, `user_agent`, `company_website` (hidden spam trap; must be empty), `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`, `id`, `code`, `submitted_at`, `form_step`
 
-`address` is the full line, `street, city, ST ZIP`, so existing columns keep working. `street`, `city`, `state`, and `zip` are appended after the quiz keys. The quiz keys and these address parts are last so a script that writes values by position does not shift the existing columns.
+`address` is the full line, `street, city, ST ZIP`, so existing columns keep working. `street`, `city`, `state`, and `zip` stay after the quiz keys. `id`, `code`, `submitted_at`, and `form_step` are last so a script that writes values by position does not shift the existing columns.
 
-`utm_*` and `src` are copied from the page URL (`?src=paul-mailer`, `?src=paul-online`, and the other `src` values), each trimmed to 200 characters, and sent as null when absent. `?name=` and `?address=` prefill those answers. The script fills `Source` with "thanks.io QR".
+`utm_*` and `src` are copied from the page URL (`?src=mailer-expired`, `?src=mailer-canceled`, `?src=paul-mailer`, and the other `src` values), each trimmed to 200 characters, and sent as null when absent. `id` is the mailer MLS number. `code` is the `/v/{code}` card code. `form_step` is `request` for the first button and `contact` for the phone-or-email button. `sms_consent` is the text opt-in (`true` = yes, `false` = no) and the checkbox starts unchecked. `?name=` and `?address=` still prefill the page when the lookup does not know the home. The quiz keys are still sent, as null, so the existing columns do not shift.
 
-Do not rename or reorder the existing sheet columns. A scheduled routine reads the Web Submissions tab. On the request, these keys follow `company_website`, in order: `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`. On the sheet, append matching columns after the last existing column.
+Do not rename or reorder the existing sheet columns. A scheduled routine reads the Web Submissions tab. On the request, these keys follow `company_website`, in order: `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`, `id`, `code`, `submitted_at`, `form_step`. On the sheet, append matching columns after the last existing column. The new page leaves the quiz answers null.
 
 | Field | Values |
 | --- | --- |
@@ -50,17 +50,19 @@ Do not rename or reorder the existing sheet columns. A scheduled routine reads t
 | `agent_priority` | `Honest pricing`, `Marketing reach`, `Local expertise`, `Communication`, `Low pressure`, `Other`, or null |
 | `street` | Street address, or null |
 | `city` | City or town, or null |
-| `state` | Two-letter state, default `CT` on the form, or null |
+| `state` | Two-letter state, or null |
 | `zip` | Five-digit ZIP, or ZIP+4, or null |
 | `notes` | Free text, or null. This column already exists. |
 
 ### Apps Script change outside this repo
 
-The web app behind `leadEndpoint` has to write the new keys into the **Web Submissions** tab. Append these header cells after the existing columns, in this order: `intent`, `reason`, `owner_estimate`, `agent_priority`, `street`, `city`, `state`, `zip`. In the row builder, copy those JSON properties into the new cells. Do not insert them ahead of existing columns. Keep writing the combined line to the existing `address` column.
+Lookup and the four trailing columns (`id`, `code`, `submitted_at`, `form_step`) are deployed by editing the existing web app. The exact functions and the click-by-click deploy steps are in [`docs/apps-script-home-lookup.gs`](docs/apps-script-home-lookup.gs). Deploy a new version of the same web app. Do not create a second `/exec` URL.
 
-Until that script is redeployed, the page still posts the new keys, and the current script will keep logging the original columns only if it copies a fixed list of fields. Quiz answers will not appear on the sheet until the script is updated. No email or text is sent from the page; follow-up stays human-approved.
+The page calls `GET ?action=lookup&id=&code=`. A hit returns `found: true` plus `first_name`, `street`, `city`, `state`, and an optional https `sketch`. Anything else, including today's health check `{"ok":true,"service":"criterion-home-value-leads"}`, shows the generic page. The lookup must not return an email address.
 
-If a visitor enters a valid address and phone and then leaves before tapping submit, the page sends the same payload once with `navigator.sendBeacon` (falling back to `fetch` keepalive). The script's existing two-minute repeat drop still applies to that request.
+Page 1 posts even when phone and email are blank (`form_step` `request`). The script has to accept that row. Page 2 posts again when the visitor gives a phone or an email (`form_step` `contact`).
+
+If a visitor enters a phone or email on page 2 and then leaves before tapping send, the page sends that contact payload once with `navigator.sendBeacon` (falling back to `fetch` keepalive). The script's existing two-minute repeat drop still applies.
 
 ## Deploy
 
@@ -89,6 +91,10 @@ No environment variables are required. The page holds no secrets; the endpoint c
 
 ## What's on the page
 
-The header carries the Criterion wordmark. The opening screen states “Takes about 60 seconds” above Get started. The footer is the Equal Housing Opportunity mark and “Criterion Real Estate LLC, licensed in CT & NY”. The office phone number is not shown on this page or on the report-link page.
+Mobile first, one column. The header is the Criterion wordmark. The footer is the Equal Housing Opportunity mark and “Criterion Real Estate LLC, licensed in CT & NY”. This page does not show an office phone number or an email address.
 
-The form is one question per screen, with a progress bar and a quiet “About N seconds left” note that counts down. Six short questions come first (intent, reason for moving, timeline, optional home-value guess, what matters in an agent, optional notes). Choice questions advance on tap and can be skipped. The guess and the notes can be left blank. Then the page asks for a full property address (street, city or town, state defaulting to CT, and ZIP), name, phone, email, and SMS consent. Street, city, ZIP, and phone are required. Name, email, the quiz answers, and the SMS checkbox are optional. A thank-you state follows a successful submit. Leaving after a valid address and phone still posts the lead.
+Page 1 shows a pencil sketch (the home's sketch when lookup provides an https URL, otherwise `house-sketch.jpg`), “Hi {FirstName},” or “Hi there,”, the street with town and state under it, “Is this your home? Get your free market analysis. It's free. No cost, no obligation.”, the navy “Get my free valuation” button, an optional note, and “Something's wrong?”. A known home can be corrected from that link. An unknown home gets one address field.
+
+Page 2 is “Thanks, {FirstName}.” with Received / Preparing your analysis / Delivered, then a phone or an email (“Just one is fine.”). The text opt-in is unchecked: “Yes, you can text me my analysis and updates. Reply STOP anytime.” with “Msg and data rates may apply.” Checking it requires a phone number.
+
+Postcard links stay on this host. `/?src=mailer-expired&utm_medium=direct-mail&id=` and `?src=mailer-canceled` keep working, and so do the `/m/{n}` redirects. `/v/{code}` and `/thanks` are served by the built `404.html` copy of the page, because GitHub Pages has no rewrite rules. `/buyer-guide/`, `/daily/`, `/r/`, `/s/`, and `/buttons/` are unchanged.
