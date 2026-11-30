@@ -1,3 +1,5 @@
+import { copyFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { DESCRIPTION, TITLE, site } from "./site.config.js";
 
@@ -40,6 +42,27 @@ export default defineConfig({
             .replaceAll("__PAGE_URL__", esc(pageUrl()))
             .replaceAll("__SHARE_IMAGE_URL__", esc(shareImage));
         },
+      },
+    },
+    {
+      name: "absolute-public-assets",
+      apply: "build",
+      // Dev rewrites ./ to the base. The production HTML leaves ./ in place,
+      // which breaks the logo on /v/{code} when 404.html is served there.
+      transformIndexHtml(html) {
+        return html
+          .replaceAll('href="./favicon.png"', 'href="/home-value/favicon.png"')
+          .replaceAll('src="./criterion-logo.png"', 'src="/home-value/criterion-logo.png"');
+      },
+    },
+    {
+      name: "spa-fallback",
+      apply: "build",
+      closeBundle() {
+        // GitHub Pages has no rewrite rules. 404.html is the built page, so
+        // /v/{code} and /thanks keep the real URL and this app can read it.
+        const dist = resolve("dist");
+        copyFileSync(resolve(dist, "index.html"), resolve(dist, "404.html"));
       },
     },
   ],

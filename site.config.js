@@ -3,9 +3,10 @@
  * URL, Open Graph URL, and share image point at the live page.
  *
  * `leadEndpoint` is the public Google Apps Script web app URL (deployed as
- * dan@durantehomegroup.com, access "Anyone"). It only appends a row to the
- * "Web Submissions" tab of the Criterion Home Value Leads sheet. No secrets
- * belong in this file.
+ * the sheet owner, access "Anyone"). POST appends a row to the
+ * "Web Submissions" tab of the Criterion Home Value Leads sheet.
+ * GET `?action=lookup&id=&code=` reads one home for the postcard page.
+ * No secrets, and no owner names or addresses, belong in this file.
  */
 export const site = {
   pageUrl: "https://criterion-marketing.github.io/home-value/",

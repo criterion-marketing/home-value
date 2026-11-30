@@ -9,22 +9,22 @@ import "@fontsource/inter/latin-ext-700.css";
 import "./styles.css";
 import { site } from "../site.config.js";
 import {
-  CHOICES,
-  PRIVACY_TEXT,
+  FREE_LINE,
+  OFFER_LINE,
   SMS_CONSENT_TEXT,
-  STATES,
-  STEPS,
-  THANKS_TEXT,
-  addressIssue,
+  SMS_RATES_TEXT,
+  TEAM_LINE,
   buildLeadPayload,
   canCapturePartial,
   captureAttribution,
-  composeAddress,
-  parseAddress,
-  QUIZ_SECONDS,
-  timeLeftLabel,
-  validate,
+  cleanFirstName,
+  contactIssue,
+  homeAddressIssue,
+  homeFromLookup,
+  parseMailingAddress,
+  requestIssue,
 } from "./lead.js";
+import { contactPath, parseRoute } from "./route.js";
 
 const emptyFields = () => ({
   intent: "",
@@ -35,7 +35,7 @@ const emptyFields = () => ({
   notes: "",
   street: "",
   city: "",
-  state: "CT",
+  state: "",
   zip: "",
   address: "",
   name: "",
@@ -45,146 +45,148 @@ const emptyFields = () => ({
 
 const state = {
   fields: emptyFields(),
+  firstName: "",
+  known: false,
+  editing: false,
+  sketch: "",
   sms: false,
   utm: captureAttribution(new URLSearchParams()),
-  step: -1,
+  id: "",
+  code: "",
+  screen: "request",
   sending: false,
-  submitted: false,
+  requestPosted: false,
+  requestKey: "",
+  contactPosted: false,
   beaconSent: false,
 };
 
-let choiceTimer = 0;
+function el(tag, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  return node;
+}
 
-function svgIcon(paths, className) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", className);
-  for (const d of paths) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
+function genericSketch() {
+  return `${import.meta.env.BASE_URL}house-sketch.jpg`;
+}
+
+function townLine(fields) {
+  const city = String(fields.city ?? "").trim();
+  const region = String(fields.state ?? "").trim();
+  return [city, region].filter(Boolean).join(", ");
+}
+
+function requestFingerprint() {
+  return [state.fields.street, state.fields.city, state.fields.state, state.fields.zip, state.fields.notes]
+    .map((part) => String(part ?? "").trim())
+    .join("|");
+}
+
+function applyAddressLine(value) {
+  state.fields.address = value;
+  const parsed = parseMailingAddress(value);
+  if (!homeAddressIssue(parsed)) {
+    state.fields.street = parsed.street;
+    state.fields.city = parsed.city;
+    state.fields.state = parsed.state;
+    state.fields.zip = parsed.zip;
+    return;
   }
-  return svg;
+  state.fields.street = "";
+  state.fields.city = "";
+  state.fields.state = "";
+  state.fields.zip = "";
 }
 
-const checkIcon = () => svgIcon(["M20 6 9 17l-5-5"], "icon-sm");
-const arrowIcon = () => svgIcon(["m12 19-7-7 7-7", "M19 12H5"], "icon-sm");
-const enterIcon = () => svgIcon(["m9 10-5 5 5 5", "M20 4v7a4 4 0 0 1-4 4H4"], "icon-xs");
-
-function syncAddress() {
-  state.fields.address = composeAddress(state.fields);
-}
-
-function readAddressFromDom() {
+function syncFromDom() {
+  const address = document.getElementById("address");
   const street = document.getElementById("street");
-  if (!street) return;
-  state.fields.street = street.value;
-  state.fields.city = document.getElementById("city")?.value ?? "";
-  state.fields.state = document.getElementById("state")?.value ?? "CT";
-  state.fields.zip = document.getElementById("zip")?.value ?? "";
-  syncAddress();
+  const notes = document.getElementById("notes");
+  const phone = document.getElementById("phone");
+  const email = document.getElementById("email");
+  const sms = document.getElementById("sms");
+  if (street) {
+    state.fields.street = street.value;
+    state.fields.city = document.getElementById("city")?.value ?? "";
+    state.fields.state = document.getElementById("region")?.value ?? "";
+  } else if (address) {
+    applyAddressLine(address.value);
+  }
+  if (notes) state.fields.notes = notes.value;
+  if (phone) state.fields.phone = phone.value;
+  if (email) state.fields.email = email.value;
+  if (sms) state.sms = sms.checked === true;
 }
 
-function readQuery() {
-  const params = new URLSearchParams(window.location.search);
-  state.fields.name = (params.get("name") ?? "").slice(0, 100);
-  const parsed = parseAddress((params.get("address") ?? "").slice(0, 300));
-  state.fields.street = parsed.street;
-  state.fields.city = parsed.city;
-  state.fields.state = parsed.state || "CT";
-  state.fields.zip = parsed.zip;
-  syncAddress();
-  state.utm = captureAttribution(params);
-}
-
-function progress() {
-  if (state.step < 0) return 0;
-  if (state.step >= STEPS.length) return 100;
-  return ((state.step + 1) / STEPS.length) * 100;
-}
-
-function focusField() {
-  window.setTimeout(() => {
-    const target = document.querySelector("[data-autofocus]") || document.getElementById("step-question");
-    if (!target) return;
-    try {
-      target.focus({ preventScroll: true });
-    } catch {
-      target.focus();
+function applyIdentity(home, params) {
+  const queryName = (params.get("name") ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 100);
+  const queryAddress = (params.get("address") ?? "").slice(0, 300);
+  if (home?.firstName) {
+    state.firstName = home.firstName;
+    state.fields.name = home.firstName;
+  } else {
+    const token = cleanFirstName(queryName.split(/\s+/)[0] ?? "");
+    if (token) {
+      state.firstName = token;
+      state.fields.name = queryName;
     }
-  }, 50);
+  }
+  state.sketch = home?.sketch || "";
+  const homeKnown = !!(home?.street && home.city && home.state && !homeAddressIssue(home));
+  if (homeKnown) {
+    state.fields.street = home.street;
+    state.fields.city = home.city;
+    state.fields.state = home.state;
+    state.fields.zip = "";
+    state.known = true;
+    return;
+  }
+  const parsed = parseMailingAddress(queryAddress);
+  if (!homeAddressIssue(parsed)) {
+    state.fields.street = parsed.street;
+    state.fields.city = parsed.city;
+    state.fields.state = parsed.state;
+    state.fields.zip = parsed.zip;
+    state.known = true;
+  }
 }
 
-function setStep(nextStep) {
-  window.clearTimeout(choiceTimer);
-  state.step = nextStep;
-  render();
-  focusField();
-}
-
-function showError(message) {
+function showError(issue) {
   const node = document.getElementById("form-error");
   if (!node) return;
-  node.textContent = message;
-  node.hidden = !message;
-  const field = document.querySelector("[data-autofocus]");
-  if (field) field.setAttribute("aria-invalid", message ? "true" : "false");
+  node.textContent = issue?.message || "";
+  node.hidden = !issue?.message;
+  if (!issue?.field) return;
+  const preferred = issue.field === "state" ? "region" : issue.field;
+  const fallback = preferred === "address" && !document.getElementById("address") ? "street" : preferred;
+  const field = document.getElementById(fallback);
+  field?.setAttribute("aria-invalid", "true");
+  field?.focus();
 }
 
-function next() {
-  const cur = STEPS[state.step];
-  if (!cur || state.sending) return;
-  if (cur.type === "address") {
-    readAddressFromDom();
-    const issue = addressIssue(state.fields);
-    if (issue) {
-      showError(issue.message);
-      const field = document.getElementById(issue.field);
-      field?.setAttribute("aria-invalid", "true");
-      field?.focus();
-      return;
-    }
-  } else if (cur.type !== "consent") {
-    const err = validate(cur.key, state.fields[cur.key] ?? "");
-    if (err) {
-      showError(err);
-      return;
-    }
-  }
-  setStep(state.step + 1);
-}
-
-function choose(key, choice) {
-  state.fields[key] = choice;
-  for (const button of document.querySelectorAll("[data-choice]")) {
-    const selected = button.dataset.choice === choice;
-    button.classList.toggle("is-selected", selected);
-    button.setAttribute("aria-pressed", selected ? "true" : "false");
-  }
-  showError("");
-  window.clearTimeout(choiceTimer);
-  choiceTimer = window.setTimeout(() => setStep(state.step + 1), 220);
-}
-
-function setSending(sending) {
-  state.sending = sending;
-  const button = document.getElementById("submit-btn");
-  if (!button) return;
-  button.disabled = sending;
-  button.textContent = sending ? "Sending…" : "Get my free market analysis";
-}
-
-function leadBody() {
-  // Quiz answers stay after the original keys so a positional row writer
-  // does not shift page_url, referrer, user_agent, or company_website.
-  const { intent, reason, owner_estimate, agent_priority, street, city, state: region, zip, ...core } =
-    buildLeadPayload(state.fields, state.sms, state.utm);
+function leadBody(step) {
+  const sms = step === "contact" ? state.sms : false;
+  const {
+    intent,
+    reason,
+    owner_estimate,
+    agent_priority,
+    street,
+    city,
+    state: region,
+    zip,
+    id,
+    code,
+    submitted_at,
+    form_step,
+    ...core
+  } = buildLeadPayload(state.fields, sms, state.utm, {
+    id: state.id,
+    code: state.code,
+    form_step: step,
+    submitted_at: new Date().toISOString(),
+  });
   return {
     ...core,
     page_url: window.location.href.slice(0, 500),
@@ -199,6 +201,10 @@ function leadBody() {
     city,
     state: region,
     zip,
+    id,
+    code,
+    submitted_at,
+    form_step,
   };
 }
 
@@ -234,412 +240,500 @@ async function postLead(payload) {
     const result = await response.json();
     if (!result || result.ok !== true) throw new Error(result?.error || "rejected");
   } catch (error) {
-    // Network or CORS read failure: send once more opaquely. The script drops repeats,
-    // so a lead that already landed is not duplicated.
     if (!(error instanceof TypeError)) throw error;
     await fetch(site.leadEndpoint, { method: "POST", mode: "no-cors", body });
   }
 }
 
-async function submit() {
-  if (state.sending || state.submitted || state.step !== STEPS.length - 1) return;
-  setSending(true);
-  showError("");
+async function lookupHome() {
+  if (!state.id && !state.code) return null;
+  const url = new URL(site.leadEndpoint);
+  url.searchParams.set("action", "lookup");
+  if (state.id) url.searchParams.set("id", state.id);
+  if (state.code) url.searchParams.set("code", state.code);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4500);
   try {
-    await postLead(leadBody());
-    state.submitted = true;
-    setSending(false);
-    setStep(STEPS.length);
+    const response = await fetch(url.href, {
+      method: "GET",
+      redirect: "follow",
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    return homeFromLookup(await response.json());
   } catch {
-    setSending(false);
-    showError("Sorry, we couldn't send your request. Please check your connection and try again.");
+    return null;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
-function onPageHide(event) {
-  if (event.persisted || state.submitted || state.sending || state.beaconSent) return;
-  readAddressFromDom();
-  if (!canCapturePartial(state.fields)) return;
-  state.beaconSent = true;
-  deliverQuietly(JSON.stringify(leadBody()));
+function renderSketch() {
+  const frame = el("div", "frame");
+  const img = document.createElement("img");
+  img.className = "sketch";
+  img.alt = state.known ? "Pencil sketch of this home" : "Pencil sketch of a house";
+  img.width = 1200;
+  img.height = 675;
+  img.decoding = "async";
+  img.referrerPolicy = "no-referrer";
+  img.src = state.sketch || genericSketch();
+  img.addEventListener("error", () => {
+    if (img.dataset.fallback === "1") return;
+    img.dataset.fallback = "1";
+    img.alt = "Pencil sketch of a house";
+    img.src = genericSketch();
+  });
+  frame.append(img);
+  return frame;
 }
 
-function onKey(event) {
-  const cur = STEPS[state.step];
-  if (!cur || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
-  if (cur.type === "choice") {
-    const choices = CHOICES[cur.key];
-    const number = /^[1-9]$/.test(event.key) ? Number(event.key) - 1 : -1;
-    const letter = "abcdef".indexOf(event.key.toLowerCase());
-    const index = number >= 0 ? number : letter;
-    const choice = choices[index];
-    if (choice) {
-      event.preventDefault();
-      choose(cur.key, choice);
-      return;
-    }
-  }
-  if (event.key === "Enter" && !(cur.key === "notes" && event.shiftKey)) {
-    event.preventDefault();
-    if (cur.key === "consent") void submit();
-    else next();
-  }
-}
-
-function renderIntro() {
-  const wrap = document.createElement("div");
-  wrap.className = "intro step-in";
-  const title = document.createElement("h1");
-  title.className = "font-display";
-  title.textContent = "See what a buyer might offer for your home today";
-  const copy = document.createElement("p");
-  copy.textContent =
-    "A few quick questions, then your address. A free, no-obligation market analysis prepared by our local team — not an automated estimate.";
-  const time = document.createElement("p");
-  time.className = "intro-time";
-  time.textContent = `Takes about ${QUIZ_SECONDS} seconds`;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "pill";
-  button.textContent = "Get started";
-  button.addEventListener("click", () => setStep(0));
-  wrap.append(title, copy, time, button);
-  return wrap;
-}
-
-function addressControl(id, label, options) {
-  const wrap = document.createElement("div");
-  wrap.className = "addr-field";
-  const caption = document.createElement("label");
-  caption.className = "addr-label";
-  caption.htmlFor = id;
+function textInput(id, label, value, options) {
+  const wrap = el("label", "editor-field");
+  wrap.htmlFor = id;
+  const caption = el("span", "editor-label");
   caption.textContent = label;
   const input = document.createElement("input");
-  input.className = "field-input";
   input.id = id;
   input.name = id;
   input.type = "text";
-  input.autocomplete = options.autocomplete;
+  input.className = "field";
+  input.value = value ?? "";
   input.placeholder = options.placeholder;
   input.maxLength = options.maxLength;
-  input.enterKeyHint = options.enterKeyHint ?? "next";
-  input.value = state.fields[id] ?? "";
-  if (options.autofocus) input.dataset.autofocus = "true";
-  if (options.inputMode) input.inputMode = options.inputMode;
-  if (options.autocapitalize) input.autocapitalize = options.autocapitalize;
+  input.autocomplete = options.autocomplete;
+  input.autocapitalize = options.autocapitalize ?? "words";
   input.spellcheck = false;
-  const remember = () => {
-    state.fields[id] = input.value;
-    syncAddress();
-    input.setAttribute("aria-invalid", "false");
-  };
-  input.addEventListener("input", remember);
-  input.addEventListener("change", remember);
+  input.enterKeyHint = options.enterKeyHint ?? "next";
   wrap.append(caption, input);
   return wrap;
 }
 
-function renderAddress() {
-  const form = document.createElement("form");
-  form.className = "address-form";
-  form.autocomplete = "on";
-  form.noValidate = true;
-  form.setAttribute("aria-labelledby", "step-question");
-  form.addEventListener("submit", (event) => event.preventDefault());
-
-  form.append(
-    addressControl("street", "Street address", {
-      autocomplete: "address-line1",
-      placeholder: "123 Main Street",
-      maxLength: 200,
-      autofocus: true,
-      autocapitalize: "words",
-    }),
-  );
-
-  const row = document.createElement("div");
-  row.className = "address-row";
-
-  row.append(
-    addressControl("city", "City / town", {
-      autocomplete: "address-level2",
-      placeholder: "Town",
-      maxLength: 80,
-      autocapitalize: "words",
-    }),
-  );
-
-  const stateWrap = document.createElement("div");
-  stateWrap.className = "addr-field";
-  const stateLabel = document.createElement("label");
-  stateLabel.className = "addr-label";
-  stateLabel.htmlFor = "state";
-  stateLabel.textContent = "State";
-  const select = document.createElement("select");
-  select.className = "field-select";
-  select.id = "state";
-  select.name = "state";
-  select.autocomplete = "address-level1";
-  for (const [abbr, name] of STATES) {
-    const option = document.createElement("option");
-    option.value = abbr;
-    option.textContent = name;
-    select.append(option);
-  }
-  select.value = state.fields.state || "CT";
-  select.addEventListener("change", () => {
-    state.fields.state = select.value;
-    syncAddress();
-  });
-  stateWrap.append(stateLabel, select);
-  row.append(stateWrap);
-  form.append(row);
-
-  form.append(
-    addressControl("zip", "ZIP", {
-      autocomplete: "postal-code",
-      placeholder: "06902",
-      maxLength: 10,
-      inputMode: "numeric",
-      enterKeyHint: "done",
-    }),
-  );
-  return form;
+function renderEditor() {
+  const box = el("div", "editor");
+  box.append(textInput("street", "Street", state.fields.street, {
+    placeholder: "123 Main Street",
+    maxLength: 200,
+    autocomplete: "address-line1",
+  }));
+  const row = el("div", "editor-row");
+  row.append(textInput("city", "Town", state.fields.city, {
+    placeholder: "Town",
+    maxLength: 80,
+    autocomplete: "address-level2",
+  }));
+  row.append(textInput("region", "State", state.fields.state, {
+    placeholder: "CT",
+    maxLength: 20,
+    autocomplete: "address-level1",
+    autocapitalize: "characters",
+    enterKeyHint: "done",
+  }));
+  box.append(row);
+  return box;
 }
 
-function fieldControl(step) {
-  if (step.type === "address") return renderAddress();
-
-  if (step.type === "choice") {
-    const choices = CHOICES[step.key];
-    const list = document.createElement("div");
-    list.className = "timeline";
-    list.setAttribute("role", "group");
-    list.setAttribute("aria-labelledby", "step-question");
-    choices.forEach((choice, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "timeline-btn";
-      button.dataset.choice = choice;
-      button.setAttribute("aria-pressed", state.fields[step.key] === choice ? "true" : "false");
-      if (state.fields[step.key] === choice) button.classList.add("is-selected");
-      const cap = document.createElement("span");
-      cap.className = "keycap";
-      cap.setAttribute("aria-hidden", "true");
-      cap.textContent = String(index + 1);
-      const label = document.createElement("span");
-      label.textContent = choice;
-      button.append(cap, label, svgIcon(["M20 6 9 17l-5-5"], "timeline-check"));
-      button.addEventListener("click", () => choose(step.key, choice));
-      list.append(button);
-    });
-    return list;
-  }
-
-  if (step.type === "notes") {
-    const area = document.createElement("textarea");
-    area.className = "field-input field-notes";
-    area.id = "step-field";
-    area.name = "notes";
-    area.rows = 3;
-    area.maxLength = 2000;
-    area.placeholder = step.placeholder;
-    area.value = state.fields.notes;
-    area.dataset.autofocus = "true";
-    area.setAttribute("aria-labelledby", "step-question");
-    area.autocomplete = "off";
-    area.enterKeyHint = "done";
-    area.addEventListener("input", () => {
-      state.fields.notes = area.value;
-    });
-    return area;
-  }
-
-  if (step.type === "consent") {
-    const label = document.createElement("label");
-    label.className = "consent";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = state.sms;
-    box.dataset.autofocus = "true";
-    box.addEventListener("change", () => {
-      state.sms = box.checked;
-    });
-    const text = document.createElement("span");
-    text.textContent = SMS_CONSENT_TEXT;
-    label.append(box, text);
-    return label;
-  }
-
-  const input = document.createElement("input");
-  input.className = "field-input";
-  input.id = "step-field";
-  input.name = step.key;
-  input.placeholder = step.placeholder ?? "";
-  input.value = state.fields[step.key] ?? "";
-  input.dataset.autofocus = "true";
-  input.setAttribute("aria-labelledby", "step-question");
-  input.enterKeyHint = "done";
-  if (step.key === "phone") {
-    input.type = "tel";
-    input.inputMode = "tel";
-    input.autocomplete = "tel";
-    input.maxLength = 30;
-  } else if (step.key === "email") {
-    input.type = "email";
-    input.inputMode = "email";
-    input.autocomplete = "email";
-    input.autocapitalize = "none";
-    input.spellcheck = false;
-    input.maxLength = 255;
-  } else if (step.key === "name") {
-    input.autocomplete = "name";
-    input.maxLength = 100;
-  } else if (step.type === "money") {
-    input.inputMode = "decimal";
-    input.autocomplete = "off";
-    input.autocapitalize = "off";
-    input.spellcheck = false;
-    input.maxLength = 16;
-    input.setAttribute("aria-describedby", "step-hint");
-  } else {
-    input.autocomplete = "street-address";
-    input.maxLength = 300;
-  }
-  input.addEventListener("input", () => {
-    state.fields[step.key] = input.value;
-  });
-  return input;
+function renderOffer() {
+  const offer = el("p", "offer");
+  offer.textContent = `${OFFER_LINE} ${FREE_LINE}`;
+  return offer;
 }
 
-function renderStep() {
-  const step = STEPS[state.step];
-  const card = document.createElement("div");
-  card.className = "card step-in";
-
-  const kicker = document.createElement("p");
-  kicker.className = "step-kicker";
-  kicker.textContent = `${state.step + 1} of ${STEPS.length}`;
-
-  const question = document.createElement("h2");
-  question.className = "step-q font-display";
-  question.id = "step-question";
-  question.tabIndex = -1;
-  question.textContent = step.q;
-
-  card.append(kicker, question);
-  if (step.hint) {
-    const hint = document.createElement("p");
-    hint.className = "step-hint";
-    hint.id = "step-hint";
-    hint.textContent = step.hint;
-    card.append(hint);
-  }
-
-  const field = document.createElement("div");
-  field.className = "field";
-  field.append(fieldControl(step));
-  card.append(field);
-
-  const error = document.createElement("p");
-  error.id = "form-error";
-  error.className = "error";
-  error.setAttribute("role", "alert");
-  error.hidden = true;
-  card.append(error);
-
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  if (step.type === "consent") {
-    const submitButton = document.createElement("button");
-    submitButton.type = "button";
-    submitButton.id = "submit-btn";
-    submitButton.className = "pill pill-block";
-    submitButton.textContent = "Get my free market analysis";
-    submitButton.addEventListener("click", () => void submit());
-    actions.append(submitButton);
-  } else if (step.type !== "choice") {
-    const ok = document.createElement("button");
-    ok.type = "button";
-    ok.className = "pill";
-    ok.append(document.createTextNode(step.optional ? "Continue" : "OK"), checkIcon());
-    ok.addEventListener("click", next);
-    const hint = document.createElement("span");
-    hint.className = "enter-hint";
-    hint.append(document.createTextNode("press Enter"), enterIcon());
-    if (step.key === "notes") hint.append(document.createTextNode(" · Shift+Enter for new line"));
-    actions.append(ok, hint);
-  } else {
-    const hint = document.createElement("span");
-    hint.className = "key-hint";
-    const count = CHOICES[step.key].length;
-    hint.append(document.createTextNode("Tap a choice"));
-    const keys = document.createElement("span");
-    keys.className = "key-hint-keys";
-    keys.textContent = `, or press 1–${count}`;
-    hint.append(keys);
-    const skip = document.createElement("button");
-    skip.type = "button";
-    skip.className = "skip";
-    skip.textContent = "Skip";
-    skip.addEventListener("click", () => {
-      window.clearTimeout(choiceTimer);
-      state.fields[step.key] = "";
-      setStep(state.step + 1);
-    });
-    actions.append(hint, skip);
-  }
-  card.append(actions);
-
-  if (step.type === "consent") {
-    const privacy = document.createElement("p");
-    privacy.className = "privacy";
-    privacy.textContent = PRIVACY_TEXT;
-    card.append(privacy);
-  }
-
-  const foot = document.createElement("div");
-  foot.className = "step-foot";
-  const back = document.createElement("button");
-  back.type = "button";
-  back.className = "back";
-  back.append(arrowIcon(), document.createTextNode("Back"));
-  back.addEventListener("click", () => setStep(state.step - 1));
-  const time = document.createElement("p");
-  time.className = "time-left";
-  time.textContent = timeLeftLabel(state.step);
-  foot.append(back, time);
-  card.append(foot);
-  return card;
-}
-
-function renderThanks() {
-  const wrap = document.createElement("div");
-  wrap.className = "thanks step-in";
-  wrap.setAttribute("role", "status");
-  const mark = document.createElement("div");
-  mark.className = "thanks-mark";
-  mark.append(svgIcon(["M20 6 9 17l-5-5"], "icon-sm"));
-  const copy = document.createElement("p");
-  copy.className = "font-display";
-  copy.textContent = THANKS_TEXT;
-  wrap.append(mark, copy);
+function renderNotes() {
+  const wrap = el("div", "notes-block");
+  const more = el("p", "more");
+  const title = el("span", "more-title");
+  title.textContent = "Want to tell us more?";
+  const optional = el("span", "optional");
+  optional.textContent = "Optional";
+  more.append(title, optional);
+  const area = document.createElement("textarea");
+  area.id = "notes";
+  area.name = "notes";
+  area.className = "notes";
+  area.rows = 3;
+  area.maxLength = 2000;
+  area.placeholder = "Anything we should know about your home?";
+  area.value = state.fields.notes;
+  area.autocomplete = "off";
+  wrap.append(more, area);
   return wrap;
 }
 
-function render() {
-  const value = progress();
-  const bar = document.getElementById("progress");
-  bar.style.width = `${value}%`;
-  const track = document.getElementById("progress-track");
-  track.setAttribute("aria-valuenow", String(Math.round(value)));
-  track.setAttribute("aria-valuetext", state.step < 0 ? "Not started" : `${Math.round(value)} percent`);
-  const main = document.getElementById("main");
-  main.dataset.step = String(state.step);
-  main.replaceChildren(state.step < 0 ? renderIntro() : state.step >= STEPS.length ? renderThanks() : renderStep());
+function renderWrong() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "wrong";
+  button.textContent = "Something's wrong?";
+  button.addEventListener("click", () => {
+    if (!state.editing) {
+      const address = document.getElementById("address");
+      if (address) applyAddressLine(address.value);
+      state.editing = true;
+      render();
+      document.getElementById("street")?.focus();
+      return;
+    }
+    syncFromDom();
+    const issue = homeAddressIssue(state.fields);
+    if (issue) {
+      showError(issue);
+      return;
+    }
+    state.known = true;
+    state.editing = false;
+    render();
+  });
+  return button;
 }
 
-readQuery();
-document.addEventListener("keydown", onKey);
+function renderError() {
+  const error = el("p", "error");
+  error.id = "form-error";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  return error;
+}
+
+function renderRequest() {
+  const form = document.createElement("form");
+  form.className = "screen";
+  form.noValidate = true;
+  form.autocomplete = "on";
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submitRequest();
+  });
+  form.append(renderSketch());
+
+  const greet = el("p", "greet");
+  greet.textContent = state.firstName ? `Hi ${state.firstName},` : "Hi there,";
+  form.append(greet);
+
+  if (state.known && !state.editing) {
+    const street = el("h1", "street");
+    street.textContent = state.fields.street;
+    const town = el("p", "town");
+    town.textContent = townLine(state.fields);
+    form.append(street, town);
+  } else if (state.editing) {
+    form.append(renderEditor());
+  } else {
+    const input = document.createElement("input");
+    input.id = "address";
+    input.name = "address";
+    input.className = "address-input";
+    input.type = "text";
+    input.autocomplete = "street-address";
+    input.autocapitalize = "words";
+    input.spellcheck = false;
+    input.maxLength = 300;
+    input.placeholder = "Street, town, ST";
+    input.value = state.fields.address;
+    input.setAttribute("aria-label", "Property address");
+    input.enterKeyHint = "done";
+    form.append(input);
+    const hint = el("p", "sr-only");
+    hint.textContent = "Get your free home valuation";
+    const heading = el("h1", "sr-only");
+    heading.textContent = "Get your free home valuation";
+    form.append(heading);
+  }
+
+  form.append(renderOffer());
+  const error = renderError();
+  form.append(error);
+
+  const button = document.createElement("button");
+  button.type = "submit";
+  button.id = "request-btn";
+  button.className = "btn";
+  button.textContent = state.sending ? "Sending…" : "Get my free valuation";
+  button.disabled = state.sending;
+  form.append(button, renderNotes(), renderWrong());
+  return form;
+}
+
+function checkIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "12");
+  svg.setAttribute("height", "12");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M3.2 8.2 6.4 11.3 12.8 4.7");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "2");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
+}
+
+function renderProgress() {
+  const list = document.createElement("ol");
+  list.className = "steps";
+  list.setAttribute("aria-label", "Analysis status");
+  const items = [
+    ["Received", "is-done", true],
+    ["Preparing your analysis", "is-current", false],
+    ["Delivered", "is-next", false],
+  ];
+  for (const [label, className, done] of items) {
+    const item = el("li", className);
+    const dot = el("span", "dot");
+    if (done) dot.append(checkIcon());
+    const text = el("span", "step-label");
+    text.textContent = label;
+    item.append(dot, text);
+    if (className === "is-current") item.setAttribute("aria-current", "step");
+    list.append(item);
+  }
+  return list;
+}
+
+function renderContact() {
+  const form = document.createElement("form");
+  form.className = "screen";
+  form.noValidate = true;
+  form.autocomplete = "on";
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submitContact();
+  });
+
+  const title = el("h1", "thanks-title");
+  title.tabIndex = -1;
+  title.textContent = state.firstName ? `Thanks, ${state.firstName}.` : "Thanks.";
+  const team = el("p", "team");
+  team.textContent = TEAM_LINE;
+  form.append(title, team, renderProgress());
+
+  const rule = el("hr", "rule");
+  form.append(rule);
+
+  if (homeAddressIssue(state.fields)) {
+    const input = document.createElement("input");
+    input.id = "address";
+    input.name = "address";
+    input.className = "address-input";
+    input.type = "text";
+    input.autocomplete = "street-address";
+    input.autocapitalize = "words";
+    input.spellcheck = false;
+    input.maxLength = 300;
+    input.placeholder = "Street, town, ST";
+    input.value = state.fields.address;
+    input.setAttribute("aria-label", "Property address");
+    form.append(input);
+  }
+
+  if (state.contactPosted) {
+    const done = el("p", "sent");
+    done.setAttribute("role", "status");
+    done.textContent = `We'll send your free analysis to the contact you gave us. ${FREE_LINE}`;
+    form.append(done);
+    return form;
+  }
+
+  const heading = el("h2", "send-title");
+  heading.textContent = "Where should we send your free analysis?";
+  const fine = el("p", "fine");
+  fine.textContent = "Just one is fine.";
+  const free = el("p", "fine");
+  free.textContent = FREE_LINE;
+  form.append(heading, fine, free);
+
+  const phoneLabel = el("label", "field-label");
+  phoneLabel.htmlFor = "phone";
+  phoneLabel.textContent = "Phone";
+  const phone = document.createElement("input");
+  phone.id = "phone";
+  phone.name = "phone";
+  phone.className = "field";
+  phone.type = "tel";
+  phone.inputMode = "tel";
+  phone.autocomplete = "tel";
+  phone.maxLength = 30;
+  phone.placeholder = "(203) 555-0142";
+  phone.value = state.fields.phone;
+  phone.enterKeyHint = "next";
+  form.append(phoneLabel, phone);
+
+  const or = el("div", "or");
+  or.textContent = "or";
+  form.append(or);
+
+  const emailLabel = el("label", "field-label");
+  emailLabel.htmlFor = "email";
+  emailLabel.textContent = "Email";
+  const email = document.createElement("input");
+  email.id = "email";
+  email.name = "email";
+  email.className = "field";
+  email.type = "email";
+  email.inputMode = "email";
+  email.autocomplete = "email";
+  email.autocapitalize = "none";
+  email.spellcheck = false;
+  email.maxLength = 255;
+  email.placeholder = "name@email.com";
+  email.value = state.fields.email;
+  email.enterKeyHint = "done";
+  form.append(emailLabel, email);
+
+  const consent = el("label", "consent");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.id = "sms";
+  box.name = "sms_consent";
+  box.checked = state.sms === true;
+  box.addEventListener("change", () => {
+    state.sms = box.checked === true;
+  });
+  const consentText = el("span", "consent-text");
+  consentText.textContent = SMS_CONSENT_TEXT;
+  consent.append(box, consentText);
+  const rates = el("p", "rates");
+  rates.id = "sms-rates";
+  rates.textContent = SMS_RATES_TEXT;
+  box.setAttribute("aria-describedby", "sms-rates");
+  form.append(consent, rates, renderError());
+
+  const button = document.createElement("button");
+  button.type = "submit";
+  button.id = "contact-btn";
+  button.className = "btn";
+  button.textContent = state.sending ? "Sending…" : "Send my analysis";
+  button.disabled = state.sending;
+  form.append(button);
+  return form;
+}
+
+function renderLoading() {
+  const main = document.getElementById("main");
+  main.dataset.screen = "loading";
+  main.replaceChildren();
+  const status = el("p", "status");
+  status.id = "lookup-status";
+  status.setAttribute("role", "status");
+  status.textContent = "Finding this home…";
+  main.append(renderSketch(), status);
+}
+
+function render() {
+  const main = document.getElementById("main");
+  main.dataset.screen = state.screen;
+  main.replaceChildren(state.screen === "contact" ? renderContact() : renderRequest());
+}
+
+function goToContact() {
+  const url = new URL(window.location.href);
+  url.pathname = contactPath(import.meta.env.BASE_URL, state.code);
+  history.pushState({ screen: "contact" }, "", url);
+  state.screen = "contact";
+  state.sending = false;
+  render();
+  document.querySelector(".thanks-title")?.focus();
+}
+
+async function submitRequest() {
+  if (state.sending || state.screen !== "request") return;
+  syncFromDom();
+  const issue = requestIssue(state.fields);
+  if (issue) {
+    showError(issue);
+    return;
+  }
+  const key = requestFingerprint();
+  if (state.requestPosted && state.requestKey === key) {
+    goToContact();
+    return;
+  }
+  state.sending = true;
+  render();
+  try {
+    await postLead(leadBody("request"));
+    state.requestPosted = true;
+    state.requestKey = key;
+    goToContact();
+  } catch {
+    state.sending = false;
+    render();
+    showError({ message: "Sorry, we couldn't send your request. Please check your connection and try again." });
+  }
+}
+
+async function submitContact() {
+  if (state.sending || state.contactPosted || state.screen !== "contact") return;
+  syncFromDom();
+  const issue = contactIssue(state.fields, state.sms) || homeAddressIssue(state.fields);
+  if (issue) {
+    showError(issue);
+    return;
+  }
+  state.sending = true;
+  const button = document.getElementById("contact-btn");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Sending…";
+  }
+  try {
+    await postLead(leadBody("contact"));
+    state.contactPosted = true;
+    state.sending = false;
+    render();
+  } catch {
+    state.sending = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Send my analysis";
+    }
+    showError({ message: "Sorry, we couldn't send your request. Please check your connection and try again." });
+  }
+}
+
+function onPageHide(event) {
+  if (event.persisted || state.contactPosted || state.sending || state.beaconSent) return;
+  if (state.screen !== "contact") return;
+  syncFromDom();
+  if (state.sms && !String(state.fields.phone ?? "").trim()) state.sms = false;
+  if (!canCapturePartial(state.fields) || contactIssue(state.fields, state.sms)) return;
+  state.beaconSent = true;
+  deliverQuietly(JSON.stringify(leadBody("contact")));
+}
+
+function onPop() {
+  const next = parseRoute(window.location.href, import.meta.env.BASE_URL);
+  state.screen = next.screen;
+  state.sending = false;
+  render();
+}
+
+function readRoute() {
+  const route = parseRoute(window.location.href, import.meta.env.BASE_URL);
+  state.screen = route.screen;
+  state.id = route.id;
+  state.code = route.code;
+  state.utm = captureAttribution(route.params);
+  return route;
+}
+
+async function start() {
+  const route = readRoute();
+  if (route.id || route.code) {
+    renderLoading();
+    const home = await lookupHome();
+    applyIdentity(home, route.params);
+  } else {
+    applyIdentity(null, route.params);
+  }
+  render();
+}
+
 window.addEventListener("pagehide", onPageHide);
-render();
+window.addEventListener("popstate", onPop);
+void start();

@@ -112,6 +112,13 @@ export const APPENDED_FIELDS = [
   "zip",
 ];
 
+/**
+ * Written after `zip` so a positional row writer does not shift older columns.
+ * `id` is the mailer MLS id. `code` is the /v/{code} card code.
+ * `form_step` is `request` (page 1) or `contact` (page 2).
+ */
+export const EXTRA_FIELDS = ["id", "code", "submitted_at", "form_step"];
+
 /** About a minute for the whole form, rounded to 5 seconds as steps pass. */
 export const QUIZ_SECONDS = 60;
 
@@ -173,13 +180,15 @@ const STATE_ABBR = new Set(STATES.map(([abbr]) => abbr));
 const STATE_BY_NAME = Object.fromEntries(STATES.map(([abbr, name]) => [name.toLowerCase(), abbr]));
 
 export const SMS_CONSENT_TEXT =
-  "I agree to receive text messages from Criterion Real Estate about my home valuation at the number provided. Msg & data rates may apply. Reply STOP to opt out.";
+  "Yes, you can text me my analysis and updates. Reply STOP anytime.";
 
-export const PRIVACY_TEXT =
-  "We respect your privacy. Your information is never sold or shared and is used only to prepare your market analysis.";
+export const SMS_RATES_TEXT = "Msg and data rates may apply.";
 
-export const THANKS_TEXT =
-  "Thanks! A member of our team will reach out with your custom market analysis within 24 hours.";
+export const FREE_LINE = "It's free. No cost, no obligation.";
+
+export const TEAM_LINE = "A member of our team will be in touch soon.";
+
+export const OFFER_LINE = "Is this your home? Get your free market analysis.";
 
 /** Same shape zod's email().max(255) used on the previous page. */
 const EMAIL_RE =
@@ -276,6 +285,131 @@ export function parseAddress(value) {
   };
 }
 
+/** Split a mailing line that may omit the ZIP. State is never guessed. */
+export function parseMailingAddress(value) {
+  const raw = String(value ?? "").trim().replace(/\s+/g, " ");
+  const empty = { street: "", city: "", state: "", zip: "" };
+  if (!raw) return empty;
+
+  let zip = "";
+  let head = raw;
+  const zipMatch = raw.match(/^(.*?)(?:[,\s]+)(\d{5})(?:-(\d{4}))?\s*$/);
+  if (zipMatch && /[A-Za-z]/.test(zipMatch[1])) {
+    zip = zipMatch[3] ? `${zipMatch[2]}-${zipMatch[3]}` : zipMatch[2];
+    head = zipMatch[1].trim().replace(/[,\s]+$/, "");
+  }
+
+  const bits = head.split(",").map((part) => part.trim()).filter(Boolean);
+  let state = "";
+  let city = "";
+  let streetBits = [];
+
+  if (bits.length >= 2) {
+    const last = bits[bits.length - 1];
+    const asState = normalizeState(last);
+    if (asState && last.replace(/\./g, "").trim().length <= 20) {
+      state = asState;
+      city = bits[bits.length - 2];
+      streetBits = bits.slice(0, -2);
+    } else {
+      const mixed = last.match(/^(.*\S)\s+([A-Za-z]{2}\.?)$/);
+      if (mixed && normalizeState(mixed[2])) {
+        state = normalizeState(mixed[2]);
+        city = mixed[1];
+        streetBits = bits.slice(0, -1);
+      }
+    }
+  } else if (bits.length === 1) {
+    const loose = bits[0].match(/^(.*\S)\s+([A-Za-z][A-Za-z .'-]*?\S)\s+([A-Za-z]{2}\.?)$/);
+    if (loose && normalizeState(loose[3])) {
+      streetBits = [loose[1]];
+      city = loose[2];
+      state = normalizeState(loose[3]);
+    }
+  }
+
+  if (!streetBits.length || !city || !state || !/[A-Za-z]/.test(streetBits.join(" "))) {
+    return { street: "", city: "", state: "", zip };
+  }
+  return {
+    street: streetBits.join(", ").slice(0, 200),
+    city: city.slice(0, 80),
+    state,
+    zip,
+  };
+}
+
+/** Street, town, and state are required. ZIP is optional, and checked when present. */
+export function homeAddressIssue(fields) {
+  const street = String(fields?.street ?? "").trim();
+  const city = String(fields?.city ?? "").trim();
+  const state = normalizeState(fields?.state || "");
+  const zipRaw = String(fields?.zip ?? "").trim();
+  const zip = zipRaw ? normalizeZip(zipRaw) : "";
+  if (!street || !/[A-Za-z]/.test(street)) {
+    return { field: "address", message: "Please enter the street, town, and state." };
+  }
+  if (street.length > 200) return { field: "address", message: "Street address is too long." };
+  if (!city || city.length > 80 || !/^[\p{L}][\p{L} .'-]*$/u.test(city)) {
+    return { field: "address", message: "Please enter the town and state." };
+  }
+  if (!state) return { field: "address", message: "Please include the state, such as CT or NY." };
+  if (zipRaw && !zip) return { field: "address", message: "Please check the ZIP code, or leave it off." };
+  if (composeAddress({ street, city, state, zip }).length > 300) {
+    return { field: "address", message: "Address is too long." };
+  }
+  return null;
+}
+
+export function cleanFirstName(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!text || /@/.test(text) || /https?:|www\./i.test(text)) return "";
+  if (!/^[\p{L}][\p{L} .'-]*$/u.test(text)) return "";
+  return text;
+}
+
+/** Personalization from the Apps Script lookup. Anything else is "not this home". */
+export function homeFromLookup(data) {
+  if (!data || data.found !== true) return null;
+  const firstName = cleanFirstName(data.first_name ?? data.firstName);
+  let street = String(data.street ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  let city = String(data.city ?? data.town ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (/@/.test(street) || /https?:|www\./i.test(street)) street = "";
+  if (/@/.test(city) || /https?:|www\./i.test(city)) city = "";
+  const state = normalizeState(data.state || "");
+  let sketch = "";
+  const rawSketch = String(data.sketch ?? data.sketch_url ?? "").trim();
+  if (/^https:\/\/[^\s]+$/i.test(rawSketch) && rawSketch.length <= 500 && !/@/.test(rawSketch)) {
+    sketch = rawSketch;
+  }
+  if (!firstName && !street) return null;
+  return { firstName, street, city, state, sketch };
+}
+
+export function contactIssue(fields, smsConsent) {
+  const phone = String(fields?.phone ?? "").trim();
+  const email = String(fields?.email ?? "").trim();
+  if (phone && validate("phone", phone)) {
+    return { field: "phone", message: "Please enter a valid phone number." };
+  }
+  if (email && validate("email", email)) {
+    return { field: "email", message: "Please enter a valid email, or leave it blank." };
+  }
+  if (!phone && !email) {
+    return { field: "phone", message: "Enter a phone number or an email. Just one is fine." };
+  }
+  if (smsConsent && (!phone || validate("phone", phone))) {
+    return { field: "phone", message: "Add a phone number so we can text you, or leave the box unchecked." };
+  }
+  return null;
+}
+
+export function requestIssue(fields) {
+  return homeAddressIssue(fields) || (validate("notes", fields?.notes ?? "")
+    ? { field: "notes", message: validate("notes", fields.notes) }
+    : null);
+}
+
 export function addressIssue(fields) {
   const street = String(fields?.street ?? "").trim();
   const city = String(fields?.city ?? "").trim();
@@ -348,30 +482,47 @@ export function validate(key, value) {
 function partsFromFields(fields) {
   const directStreet = String(fields?.street ?? "").trim();
   const directCity = String(fields?.city ?? "").trim();
+  const directState = String(fields?.state ?? "").trim();
   const directZip = String(fields?.zip ?? "").trim();
-  if (directStreet || directCity || directZip) {
+  if (directStreet || directCity || directState || directZip) {
     return {
       street: directStreet,
       city: directCity,
-      state: normalizeState(fields?.state || "CT") || "CT",
+      state: normalizeState(directState),
       zip: directZip,
     };
   }
+  const mailing = parseMailingAddress(fields?.address ?? "");
+  if (mailing.street && mailing.city && mailing.state) return mailing;
   return parseAddress(fields?.address ?? "");
 }
 
-/** A full address and phone are enough to keep a lead when someone leaves early. */
+/** A usable address plus a phone or an email is enough to keep a lead when someone leaves page 2. */
 export function canCapturePartial(fields) {
-  return addressIssue(partsFromFields(fields)) == null && validate("phone", fields?.phone ?? "") == null;
+  if (homeAddressIssue(partsFromFields(fields))) return false;
+  const phone = String(fields?.phone ?? "").trim();
+  const email = String(fields?.email ?? "").trim();
+  const phoneOk = phone.length > 0 && validate("phone", phone) == null;
+  const emailOk = email.length > 0 && validate("email", email) == null;
+  return phoneOk || emailOk;
+}
+
+function clipToken(value, max = 80) {
+  const text = String(value ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, max);
+  return text || null;
 }
 
 /** Fields the Apps Script web app stores; the 15-minute lead routine reads them from the sheet. */
-export function buildLeadPayload(fields, smsConsent, utm) {
+export function buildLeadPayload(fields, smsConsent, utm, extra = {}) {
   const estimate = parseEstimate(fields.owner_estimate ?? "");
   const parts = partsFromFields(fields);
   const state = normalizeState(parts.state);
   const zip = normalizeZip(parts.zip);
   const composed = composeAddress({ ...parts, state, zip });
+  const step = extra.form_step === "contact" ? "contact" : "request";
+  const when = typeof extra.submitted_at === "string" && extra.submitted_at
+    ? extra.submitted_at.slice(0, 40)
+    : new Date().toISOString();
   return {
     name: (fields.name ?? "").trim() || null,
     address: composed || String(fields.address ?? "").trim(),
@@ -379,7 +530,7 @@ export function buildLeadPayload(fields, smsConsent, utm) {
     email: (fields.email ?? "").trim() || null,
     timeline: choiceOrNull("timeline", fields.timeline),
     notes: (fields.notes ?? "").trim() || null,
-    sms_consent: smsConsent,
+    sms_consent: smsConsent === true,
     utm_source: utm.utm_source ?? null,
     utm_medium: utm.utm_medium ?? null,
     utm_campaign: utm.utm_campaign ?? null,
@@ -394,5 +545,9 @@ export function buildLeadPayload(fields, smsConsent, utm) {
     city: parts.city.trim() || null,
     state: state || null,
     zip: zip || null,
+    id: clipToken(extra.id),
+    code: clipToken(extra.code),
+    submitted_at: when,
+    form_step: step,
   };
 }
