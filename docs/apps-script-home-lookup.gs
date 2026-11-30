@@ -25,9 +25,12 @@
  *    in this order, and do not insert them earlier:
  *      id | code | submitted_at | form_step
  *    Where the row is written, append homeValueExtraCells_(body) after zip.
- *    Page 1 sends form_step "request" and may leave phone and email blank.
- *    Accept that row. Page 2 sends form_step "contact" with phone and/or email.
+ *    Page 1 sends form_step "request" and omits phone and email when blank.
+ *    Page 2 sends form_step "contact" with a phone, an email, or both.
+ *    An email-only row has no phone property. Do not treat that as phone_invalid.
  *    sms_consent stays the text opt-in: true = yes, false = no.
+ * 5b. Replace validate_ with the function at the bottom of this file.
+ *    The old check returned phone_invalid whenever phone was missing or "".
  * 6. Deploy > Manage deployments > Edit (pencil) on the existing web app >
  *    Version: New version > Deploy.
  *    Execute as: Me. Who has access: Anyone.
@@ -115,4 +118,31 @@ function homeValueExtraCells_(body) {
     when,
     body.form_step || ""
   ];
+}
+
+/**
+ * Replace the existing validate_. Call it from doPost before appending a row.
+ *
+ * Old behavior (remove this):
+ *   var digits = String(body.phone || "").replace(/\D/g, "");
+ *   if (digits.length < 10) return { ok: false, error: "phone_invalid" };
+ * That rejects an email-only page-2 row, because the page no longer sends phone: "".
+ *
+ * New behavior: a present phone must be valid, and a present email must be valid.
+ * form_step "contact" needs at least one of them. form_step "request" may have neither.
+ * A missing phone is not phone_invalid when the email is valid.
+ */
+function validate_(body) {
+  body = body || {};
+  var step = String(body.form_step || "");
+  var phoneRaw = body.phone == null ? "" : String(body.phone).trim();
+  var emailRaw = body.email == null ? "" : String(body.email).trim();
+  var digits = phoneRaw.replace(/\D/g, "");
+  var phoneOk = digits.length >= 10 && digits.length <= 15 && phoneRaw.length <= 30;
+  var emailOk = emailRaw.length <= 255 && /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(emailRaw);
+
+  if (phoneRaw && !phoneOk) return { ok: false, error: "phone_invalid" };
+  if (emailRaw && !emailOk) return { ok: false, error: "email_invalid" };
+  if (step === "contact" && !phoneOk && !emailOk) return { ok: false, error: "phone_invalid" };
+  return { ok: true };
 }

@@ -28,7 +28,7 @@ const outDir = path.resolve("docs/screenshots");
 const shots = process.argv.includes("--no-shots") ? false : true;
 const origin = new URL(base).origin;
 
-function wireKeys() {
+function wireKeys({ phone = false, email = false } = {}) {
   return [
     ...LEAD_FIELDS.filter((key) => !APPENDED_FIELDS.includes(key)),
     "page_url",
@@ -37,7 +37,7 @@ function wireKeys() {
     "company_website",
     ...APPENDED_FIELDS,
     ...EXTRA_FIELDS,
-  ];
+  ].filter((key) => (key === "phone" ? phone : key === "email" ? email : true));
 }
 
 function checkLeadLogic() {
@@ -128,10 +128,29 @@ function checkLeadLogic() {
     utm,
     { id: "TEST", code: "", form_step: "request", submitted_at: "2026-01-01T00:00:00.000Z" },
   );
-  assert.deepEqual(Object.keys(payload), [...LEAD_FIELDS, ...EXTRA_FIELDS]);
+  assert.deepEqual(
+    Object.keys(payload),
+    [...LEAD_FIELDS, ...EXTRA_FIELDS].filter((key) => key !== "phone" && key !== "email"),
+  );
   assert.equal(payload.address, "10 Oak Avenue, Ridgefield, CT");
-  assert.equal(payload.phone, "");
-  assert.equal(payload.email, null);
+  assert.equal("phone" in payload, false);
+  assert.equal("email" in payload, false);
+  const phoneOnly = buildLeadPayload(
+    { street: "10 Oak Avenue", city: "Ridgefield", state: "CT", phone: "(203) 555-0142", email: "" },
+    false,
+    utm,
+    { form_step: "contact", submitted_at: "2026-01-01T00:00:00.000Z" },
+  );
+  assert.equal(phoneOnly.phone, "(203) 555-0142");
+  assert.equal("email" in phoneOnly, false);
+  const emailOnly = buildLeadPayload(
+    { street: "10 Oak Avenue", city: "Ridgefield", state: "CT", phone: "", email: "ada@example.com" },
+    false,
+    utm,
+    { form_step: "contact", submitted_at: "2026-01-01T00:00:00.000Z" },
+  );
+  assert.equal(emailOnly.email, "ada@example.com");
+  assert.equal("phone" in emailOnly, false);
   assert.equal(payload.sms_consent, false);
   assert.equal(payload.notes, "Corner lot");
   assert.equal(payload.src, "mailer-expired");
@@ -186,6 +205,7 @@ const page = await browser.newPage();
 const posts = [];
 const lookups = [];
 let lookupBody = { ok: true, service: "criterion-home-value-leads" };
+let lookupDelay = 0;
 let failNext = false;
 const pageErrors = [];
 page.on("pageerror", (error) => pageErrors.push(String(error)));
@@ -208,6 +228,7 @@ page.on("request", async (request) => {
   }
   if (request.method() === "GET") {
     lookups.push(url);
+    if (lookupDelay) await new Promise((resolve) => setTimeout(resolve, lookupDelay));
     await request.respond({ status: 200, headers, body: JSON.stringify(lookupBody) });
     return;
   }
@@ -290,8 +311,8 @@ assert.equal(requestPost.street, "10 Oak Avenue");
 assert.equal(requestPost.city, "Ridgefield");
 assert.equal(requestPost.state, "CT");
 assert.equal(requestPost.zip, null);
-assert.equal(requestPost.phone, "");
-assert.equal(requestPost.email, null);
+assert.equal("phone" in requestPost, false);
+assert.equal("email" in requestPost, false);
 assert.equal(requestPost.sms_consent, false);
 assert.equal(requestPost.notes, "Corner lot");
 assert.equal(requestPost.name, null);
@@ -321,7 +342,8 @@ await page.waitForSelector(".sent");
 const contactPost = JSON.parse(posts.at(-1).body);
 assert.equal(contactPost.form_step, "contact");
 assert.equal(contactPost.phone, "(203) 555-0142");
-assert.equal(contactPost.email, null);
+assert.equal("email" in contactPost, false);
+assert.deepEqual(Object.keys(contactPost), wireKeys({ phone: true }));
 assert.equal(contactPost.sms_consent, true);
 assert.equal(contactPost.address, "10 Oak Avenue, Ridgefield, CT");
 assert.equal(contactPost.notes, "Corner lot");
@@ -357,6 +379,7 @@ assert.equal(posts.length, beforeLeave + 1, "leaving after an email posts the co
 const beacon = JSON.parse(posts.at(-1).body);
 assert.equal(beacon.form_step, "contact");
 assert.equal(beacon.email, "ada@example.com");
+assert.equal("phone" in beacon, false);
 assert.equal(beacon.sms_consent, false);
 assert.equal(beacon.id, "TEST");
 assert.equal(await page.$eval("#sms", (node) => node.checked), false);
@@ -396,7 +419,8 @@ assert.equal(cardPost.id, null);
 assert.equal(cardPost.name, "Ada");
 assert.equal(cardPost.city, "Wilton");
 assert.equal(cardPost.form_step, "request");
-assert.equal(cardPost.phone, "");
+assert.equal("phone" in cardPost, false);
+assert.equal("email" in cardPost, false);
 assert.equal(cardPost.sms_consent, false);
 await page.type("#email", "ada@example.com");
 await page.click("#contact-btn");
@@ -404,7 +428,7 @@ await page.waitForSelector(".sent");
 const cardContact = JSON.parse(posts.at(-1).body);
 assert.equal(cardContact.form_step, "contact");
 assert.equal(cardContact.email, "ada@example.com");
-assert.equal(cardContact.phone, "");
+assert.equal("phone" in cardContact, false);
 assert.equal(cardContact.sms_consent, false);
 assert.equal(cardContact.code, "x7k2q9");
 assert.equal(cardContact.name, "Ada");
@@ -422,6 +446,39 @@ const prefill = JSON.parse(posts.at(-1).body);
 assert.equal(prefill.name, "Ada Lovelace");
 assert.equal(prefill.zip, "06877");
 assert.equal(prefill.form_step, "request");
+
+lookupDelay = 2500;
+lookupBody = {
+  ok: true,
+  found: true,
+  first_name: "Ada",
+  street: "10 Oak Avenue",
+  city: "Ridgefield",
+  state: "CT",
+};
+const started = Date.now();
+await page.goto(`${base}/?src=mailer-expired&utm_medium=direct-mail&id=DELAY`, { waitUntil: "domcontentloaded" });
+await page.waitForSelector("#request-btn");
+const earlyMs = Date.now() - started;
+const early = await page.evaluate(() => ({
+  greet: document.querySelector(".greet")?.textContent || "",
+  label: document.querySelector("#request-btn")?.textContent || "",
+  disabled: document.querySelector("#request-btn")?.disabled,
+  address: Boolean(document.querySelector("#address")),
+}));
+assert.equal(early.greet, "Hi there,");
+assert.equal(early.label, "Get my free valuation");
+assert.equal(early.disabled, false);
+assert.equal(early.address, true);
+assert.ok(earlyMs < 2000, `form should be usable before lookup returns, took ${earlyMs}ms`);
+await page.$eval("#address", (node) => {
+  node.value = "1 Typed Lane, Wilton, CT";
+});
+await page.waitForFunction(() => document.querySelector(".greet")?.textContent === "Hi Ada,");
+assert.equal(await page.$eval("#address", (node) => node.value), "1 Typed Lane, Wilton, CT");
+assert.equal(await page.$(".street"), null, "a typed address is not replaced by the lookup");
+assert.equal(await page.$eval("#request-btn", (node) => node.disabled), false);
+lookupDelay = 0;
 
 assert.equal(pageErrors.length, 0, pageErrors.join("\n"));
 await browser.close();

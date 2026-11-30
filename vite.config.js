@@ -40,7 +40,13 @@ export default defineConfig({
             .replaceAll("__TITLE__", esc(TITLE))
             .replaceAll("__DESCRIPTION__", esc(DESCRIPTION))
             .replaceAll("__PAGE_URL__", esc(pageUrl()))
-            .replaceAll("__SHARE_IMAGE_URL__", esc(shareImage));
+            .replaceAll("__SHARE_IMAGE_URL__", esc(shareImage))
+            // JS-string safe: the placeholder lives in the early lookup script,
+            // not in an HTML attribute. HTML-escaping & would break the URL.
+            .replaceAll(
+              "__LEAD_ENDPOINT__",
+              JSON.stringify(site.leadEndpoint).slice(1, -1),
+            );
         },
       },
     },

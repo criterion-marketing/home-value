@@ -245,29 +245,132 @@ async function postLead(payload) {
   }
 }
 
-async function lookupHome() {
-  if (!state.id && !state.code) return null;
+const LOOKUP_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function lookupCacheKey() {
+  if (state.id) return `hv-lookup:id:${state.id}`;
+  if (state.code) return `hv-lookup:code:${state.code}`;
+  return "";
+}
+
+function readLookupCache(key) {
+  if (!key) return null;
+  const early = window.__homeLookup;
+  if (early?.key === key && early.cached) {
+    const home = homeFromLookup(early.cached);
+    if (home) return home;
+  }
+  try {
+    const raw = sessionStorage.getItem(key) || localStorage.getItem(key);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (typeof data?.savedAt === "number" && Date.now() - data.savedAt > LOOKUP_CACHE_TTL_MS) return null;
+    return homeFromLookup(data);
+  } catch {
+    return null;
+  }
+}
+
+function writeLookupCache(key, payload) {
+  if (!key || !payload || payload.found !== true) return;
+  try {
+    const raw = JSON.stringify({ ...payload, savedAt: Date.now() });
+    sessionStorage.setItem(key, raw);
+    localStorage.setItem(key, raw);
+  } catch {
+    // Private mode or full storage: skip cache, lookup still works.
+  }
+}
+
+function lookupUrl() {
   const url = new URL(site.leadEndpoint);
   url.searchParams.set("action", "lookup");
   if (state.id) url.searchParams.set("id", state.id);
   if (state.code) url.searchParams.set("code", state.code);
+  return url.href;
+}
+
+async function fetchLookupJson(timeoutMs) {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4500);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url.href, {
+    const response = await fetch(lookupUrl(), {
       method: "GET",
       redirect: "follow",
       credentials: "omit",
-      cache: "no-store",
       signal: controller.signal,
     });
     if (!response.ok) return null;
-    return homeFromLookup(await response.json());
+    return await response.json();
   } catch {
     return null;
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+async function resolveLookup() {
+  if (!state.id && !state.code) return null;
+  const key = lookupCacheKey();
+  const early = window.__homeLookup;
+  let payload = null;
+  if (early?.promise && early.key === key) {
+    try {
+      payload = await Promise.race([
+        early.promise,
+        new Promise((_, reject) => {
+          window.setTimeout(() => reject(new Error("timeout")), 15000);
+        }),
+      ]);
+    } catch {
+      payload = null;
+    }
+  } else {
+    payload = await fetchLookupJson(15000);
+  }
+  if (payload?.found === true) writeLookupCache(key, payload);
+  return homeFromLookup(payload);
+}
+
+function userTypedAddress() {
+  if (state.editing) return true;
+  const address = document.getElementById("address");
+  if (address && address.value.trim()) return true;
+  const street = document.getElementById("street");
+  if (!street) return false;
+  const city = document.getElementById("city");
+  const region = document.getElementById("region");
+  return (
+    street.value !== state.fields.street ||
+    (city && city.value !== state.fields.city) ||
+    (region && region.value !== state.fields.state)
+  );
+}
+
+function applyLookupWhenReady(home, params) {
+  if (!home) return;
+  syncFromDom();
+  const keepAddress = userTypedAddress();
+  const previous = {
+    street: state.fields.street,
+    city: state.fields.city,
+    state: state.fields.state,
+    zip: state.fields.zip,
+    address: state.fields.address,
+    known: state.known,
+    editing: state.editing,
+  };
+  applyIdentity(home, params);
+  if (keepAddress) {
+    state.fields.street = previous.street;
+    state.fields.city = previous.city;
+    state.fields.state = previous.state;
+    state.fields.zip = previous.zip;
+    state.fields.address = previous.address;
+    state.known = previous.known;
+    state.editing = previous.editing;
+  }
+  if (state.screen === "request" && !state.sending) render();
 }
 
 function renderSketch() {
@@ -613,17 +716,6 @@ function renderContact() {
   return form;
 }
 
-function renderLoading() {
-  const main = document.getElementById("main");
-  main.dataset.screen = "loading";
-  main.replaceChildren();
-  const status = el("p", "status");
-  status.id = "lookup-status";
-  status.setAttribute("role", "status");
-  status.textContent = "Finding this home…";
-  main.append(renderSketch(), status);
-}
-
 function render() {
   const main = document.getElementById("main");
   main.dataset.screen = state.screen;
@@ -724,14 +816,14 @@ function readRoute() {
 
 async function start() {
   const route = readRoute();
-  if (route.id || route.code) {
-    renderLoading();
-    const home = await lookupHome();
-    applyIdentity(home, route.params);
-  } else {
-    applyIdentity(null, route.params);
-  }
+  const cached = readLookupCache(lookupCacheKey());
+  applyIdentity(cached, route.params);
+  // Show the full form immediately. Do not block the CTA on the lookup.
   render();
+  if (route.id || route.code) {
+    const home = await resolveLookup();
+    if (home) applyLookupWhenReady(home, route.params);
+  }
 }
 
 window.addEventListener("pagehide", onPageHide);
