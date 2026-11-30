@@ -1,5 +1,5 @@
 /**
- * Postcard personalization + the two new lead columns for the home-value page.
+ * Postcard personalization and the trailing lead columns for the home-value page.
  *
  * The live web app already answers every GET with
  * {"ok":true,"service":"criterion-home-value-leads"} and accepts lead POSTs.
