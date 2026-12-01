@@ -146,3 +146,20 @@ function validate_(body) {
   if (step === "contact" && !phoneOk && !emailOk) return { ok: false, error: "phone_invalid" };
   return { ok: true };
 }
+
+/**
+ * Optional. The business card page (/card/) already stores its tag and answers
+ * in the existing columns: src is "Business Card QR", and notes is
+ * "Intent: … | Area: … | …". These two cells are only for dedicated columns.
+ *
+ * Append headers after form_step, in this order, and do not insert them earlier:
+ *   card_intent | card_answers
+ * Where the row is written, append cardExtraCells_(body) after form_step.
+ * Home-value and buyer-guide rows leave both blank. Do not reorder earlier columns.
+ *
+ * @return {Array}
+ */
+function cardExtraCells_(body) {
+  body = body || {};
+  return [body.card_intent || "", body.card_answers || ""];
+}
