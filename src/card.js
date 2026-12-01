@@ -20,7 +20,6 @@ import {
   composeAddress,
   contactIssue,
   homeAddressIssue,
-  timeLeftLabel,
   validate,
 } from "./lead.js";
 
@@ -185,28 +184,6 @@ function totalSteps() {
   const count = steps().length;
   return count > 1 ? count : 9;
 }
-
-function svgIcon(paths, className) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", className);
-  for (const d of paths) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
-}
-
-const checkIcon = () => svgIcon(["M20 6 9 17l-5-5"], "icon-sm");
-const arrowIcon = () => svgIcon(["m12 19-7-7 7-7", "M19 12H5"], "icon-sm");
-const enterIcon = () => svgIcon(["m9 10-5 5 5 5", "M20 4v7a4 4 0 0 1-4 4H4"], "icon-xs");
 
 function syncAddress() {
   state.fields.address = composeAddress(state.fields);
@@ -619,7 +596,7 @@ function fieldControl(step) {
     list.className = "timeline";
     list.setAttribute("role", "group");
     list.setAttribute("aria-labelledby", "step-question");
-    step.choices.forEach((choice, index) => {
+    step.choices.forEach((choice) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "timeline-btn";
@@ -627,13 +604,7 @@ function fieldControl(step) {
       const selected = state.fields[step.key] === choice;
       button.setAttribute("aria-pressed", selected ? "true" : "false");
       if (selected) button.classList.add("is-selected");
-      const cap = document.createElement("span");
-      cap.className = "keycap";
-      cap.setAttribute("aria-hidden", "true");
-      cap.textContent = String(index + 1);
-      const label = document.createElement("span");
-      label.textContent = choice;
-      button.append(cap, label, svgIcon(["M20 6 9 17l-5-5"], "timeline-check"));
+      button.textContent = choice;
       button.addEventListener("click", () => choose(step.key, choice));
       list.append(button);
     });
@@ -721,7 +692,7 @@ function renderStep() {
 
   const kicker = document.createElement("p");
   kicker.className = "step-kicker";
-  kicker.textContent = `${state.step + 1} of ${totalSteps()}`;
+  kicker.textContent = String(state.step + 1).padStart(2, "0");
 
   const question = document.createElement("h2");
   question.className = "step-q font-display";
@@ -756,7 +727,7 @@ function renderStep() {
     const submitButton = document.createElement("button");
     submitButton.type = "button";
     submitButton.id = "submit-btn";
-    submitButton.className = "pill pill-block";
+    submitButton.className = "go";
     submitButton.textContent = state.sending ? "Sending…" : "Send";
     submitButton.disabled = state.sending;
     submitButton.addEventListener("click", () => void submit());
@@ -764,38 +735,24 @@ function renderStep() {
   } else if (step.type !== "choice") {
     const ok = document.createElement("button");
     ok.type = "button";
-    ok.className = "pill";
-    ok.append(document.createTextNode(step.optional ? "Continue" : "OK"), checkIcon());
+    ok.className = "go";
+    ok.textContent = step.optional ? "Continue" : "OK";
     ok.addEventListener("click", next);
-    const hint = document.createElement("span");
-    hint.className = "enter-hint";
-    hint.append(document.createTextNode("press Enter"), enterIcon());
-    actions.append(ok, hint);
-  } else {
-    const hint = document.createElement("span");
-    hint.className = "key-hint";
-    hint.append(document.createTextNode("Tap a choice"));
-    const keys = document.createElement("span");
-    keys.className = "key-hint-keys";
-    keys.textContent = `, or press 1–${step.choices.length}`;
-    hint.append(keys);
-    actions.append(hint);
+    actions.append(ok);
   }
-  card.append(actions);
+  if (actions.childNodes.length) card.append(actions);
 
-  const foot = document.createElement("div");
-  foot.className = "step-foot";
-  const back = document.createElement("button");
-  back.type = "button";
-  back.className = "back";
-  back.append(arrowIcon(), document.createTextNode("Back"));
-  back.hidden = state.step === 0;
-  back.addEventListener("click", () => setStep(state.step - 1));
-  const time = document.createElement("p");
-  time.className = "time-left";
-  time.textContent = timeLeftLabel(state.step, totalSteps());
-  foot.append(back, time);
-  card.append(foot);
+  if (state.step > 0) {
+    const foot = document.createElement("div");
+    foot.className = "step-foot";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "back";
+    back.textContent = "Back";
+    back.addEventListener("click", () => setStep(state.step - 1));
+    foot.append(back);
+    card.append(foot);
+  }
   return card;
 }
 
@@ -803,9 +760,6 @@ function renderThanks() {
   const wrap = document.createElement("div");
   wrap.className = "thanks step-in";
   wrap.setAttribute("role", "status");
-  const mark = document.createElement("div");
-  mark.className = "thanks-mark";
-  mark.append(svgIcon(["M20 6 9 17l-5-5"], "icon-sm"));
   const title = document.createElement("h2");
   title.className = "thanks-title font-display";
   const first = cleanFirstName(String(state.fields.name ?? "").split(/\s+/)[0] ?? "");
@@ -813,7 +767,7 @@ function renderThanks() {
   const team = document.createElement("p");
   team.className = "team";
   team.textContent = TEAM_LINE;
-  wrap.append(mark, title, team);
+  wrap.append(title, team);
   return wrap;
 }
 
