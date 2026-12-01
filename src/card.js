@@ -41,9 +41,8 @@ const PRICE = ["Under $500k", "$500k–$800k", "$800k–$1.2M", "$1.2M–$2M", "
 const RENT_BUDGET = ["Under $2,500", "$2,500–$4,000", "$4,000–$6,000", "$6,000–$10,000", "$10,000+", "Not sure"];
 const INVEST_BUDGET = ["Under $500k", "$500k–$1M", "$1M–$2M", "$2M–$5M", "$5M+", "Not sure"];
 const PROPERTY = ["Single family", "Multi-family", "Condo", "Commercial", "Land", "Not sure"];
-const LICENSE = ["Yes, in CT", "Yes, in NY", "Yes, in CT and NY", "Not yet"];
-const INTEREST = ["Joining the team", "Learning how Criterion works", "Just exploring"];
 const PREAPPROVAL = ["Yes", "In progress", "Not yet", "Prefer not to say"];
+const JOIN_URL = "https://joincriterion.com/";
 
 const LABELS = {
   area: "Area",
@@ -53,9 +52,6 @@ const LABELS = {
   reason: "Reason",
   budget: "Budget",
   property: "Property type",
-  licensed: "Licensed",
-  brokerage: "Brokerage",
-  interest: "Interest",
   notes: "Note",
 };
 
@@ -110,20 +106,6 @@ function pathSteps(intent) {
       { key: "area", type: "text", q: "Which area?", placeholder: "Town or neighborhood", maxLength: 120 },
     ];
   }
-  if (intent === "Joining Criterion") {
-    return [
-      { key: "licensed", type: "choice", q: "Are you licensed?", choices: LICENSE },
-      {
-        key: "brokerage",
-        type: "text",
-        q: "Where do you work now?",
-        hint: "Brokerage, and how long you've been in the business.",
-        placeholder: "Brokerage and experience",
-        maxLength: 200,
-      },
-      { key: "interest", type: "choice", q: "What interests you?", choices: INTEREST },
-    ];
-  }
   if (intent === "Simply connecting") {
     return [
       {
@@ -146,9 +128,6 @@ const emptyFields = () => ({
   preapproval: "",
   budget: "",
   property: "",
-  licensed: "",
-  brokerage: "",
-  interest: "",
   reason: "",
   timeline: "",
   notes: "",
@@ -205,9 +184,6 @@ function clearPathAnswers() {
   state.fields.preapproval = "";
   state.fields.budget = "";
   state.fields.property = "";
-  state.fields.licensed = "";
-  state.fields.brokerage = "";
-  state.fields.interest = "";
   state.fields.reason = "";
   state.fields.timeline = "";
   state.fields.notes = "";
@@ -299,6 +275,10 @@ function next() {
 }
 
 function choose(key, choice) {
+  if (key === "intent" && choice === "Joining Criterion") {
+    window.location.assign(JOIN_URL);
+    return;
+  }
   if (key === "intent" && state.fields.intent !== choice) clearPathAnswers();
   state.fields[key] = choice;
   for (const button of document.querySelectorAll("[data-choice]")) {
