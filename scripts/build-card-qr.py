@@ -227,7 +227,7 @@ def vcard(photo: bytes) -> str:
         "N:Durante;Daniel;;;",
         "FN:Daniel Durante",
         "ORG:Criterion Real Estate",
-        "TITLE:Co-Founder / CEO, Licensed Real Estate Broker",
+        "TITLE:Licensed Real Estate Broker",
         "ROLE:Licensed Real Estate Broker",
         "TEL;TYPE=CELL,VOICE:+12038982361",
         "EMAIL;TYPE=INTERNET,WORK:Dan@criterion-re.com",
