@@ -16,6 +16,14 @@ function esc(value) {
 
 export default defineConfig({
   base: "/home-value/",
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve("index.html"),
+        card: resolve("card/index.html"),
+      },
+    },
+  },
   server: {
     host: "0.0.0.0",
     port: 4321,

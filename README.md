@@ -100,3 +100,7 @@ Page 1 shows a pencil sketch (the home's sketch when lookup provides an https UR
 Page 2 is “Thanks, {FirstName}.” with Received / Preparing your analysis / Delivered, then a phone or an email (“Just one is fine.”). The text opt-in is unchecked: “Yes, you can text me my analysis and updates. Reply STOP anytime.” with “Msg and data rates may apply.” Checking it requires a phone number.
 
 Postcard links stay on this host. `/?src=mailer-expired&utm_medium=direct-mail&id=` and `?src=mailer-canceled` keep working, and so do the `/m/{n}` redirects. `/v/{code}` and `/thanks` are served by the built `404.html` copy of the page, because GitHub Pages has no rewrite rules. `/buyer-guide/`, `/daily/`, `/r/`, `/s/`, and `/buttons/` are unchanged.
+
+## Business card
+
+`/card/` is the permanent page for Daniel Durante's business card (`https://criterion-marketing.github.io/home-value/card/`). The QR code points there, so the path stays put. It reuses the one-question form (progress bar, choice buttons, step transition) and posts to the same Apps Script endpoint. `src` is always `Business Card QR`. The visitor's intent and answers are written into `notes`, and repeated in `card_intent` and `card_answers` after `form_step`, so the existing home-value and buyer-guide columns do not move. Selling uses the same timeline and reason choices, and the same address fields, as the home-value lead. The web app requires `address`, so the other paths send the intent there (with the area, when there is one) instead of a street.
