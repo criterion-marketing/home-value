@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the business-card QR and Daniel Durante's vCard.
 
-The center mark is the signature O from the Criterion wordmark. Error
-correction is H. The badge stays under about 20% of the symbol area, with a
-four-module quiet zone. Outputs:
+Square matrix, error correction H. Data modules are equal dots. Finder
+patterns stay squares. The Criterion O sits in a circular medallion.
+Outputs:
 
   assets/qr/card-qr.svg
   assets/qr/card-qr.png
@@ -32,10 +32,10 @@ FALLBACK = ROOT / "public" / "criterion-logo.png"
 OUT = ROOT / "assets" / "qr"
 VCF = ROOT / "public" / "card" / "daniel-durante.vcf"
 BORDER = 4
-# 17 of 41 modules is about 17% of the symbol area. 18 covers an alignment
-# pattern and no longer scans at error correction H.
-BADGE = 17
-SCALE = 50  # 49 * 50 = 2450 px
+# 15 modules clears the version-6 alignment pattern. The disc is about 13% of the symbol.
+BADGE = 15
+DOT = 0.72  # diameter, as a fraction of one module
+SCALE = 48  # 49 * 48 = 2352 px
 
 
 def top_band(alpha: Image.Image) -> Image.Image:
@@ -112,38 +112,43 @@ def trace_o(glyph: Image.Image) -> str:
     return view.group(1), group.group(1)
 
 
-def module_path(matrix, border: int) -> str:
-    parts = []
-    for y, row in enumerate(matrix):
-        x = 0
-        width = len(row)
-        while x < width:
-            if not row[x]:
-                x += 1
-                continue
-            x0 = x
-            while x < width and row[x]:
-                x += 1
-            parts.append(f"M{x0 + border} {y + border}h{x - x0}v1h-{x - x0}z")
-    return "".join(parts)
+def is_finder(x: int, y: int, n: int) -> bool:
+    return (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
 
 
-def compose_svg(symbol: str, view_box: str, mark: str, dark: str, light: str) -> str:
-    modules = 41
-    total = modules + BORDER * 2
-    badge = BADGE
-    origin = BORDER + (modules - badge) / 2
-    pad = 1.7
-    inner = badge - pad * 2
-    # potrace group is black. Recolor by wrapping it.
+def compose_svg(matrix, view_box: str, mark: str, dark: str, light: str) -> str:
+    n = len(matrix)
+    total = n + BORDER * 2
+    origin = BORDER + (n - BADGE) / 2
+    center = origin + BADGE / 2
+    radius = BADGE / 2
+    inner = BADGE * 0.62
+    pad = (BADGE - inner) / 2
     colored = mark.replace('fill="#000000"', 'fill="currentColor"', 1)
+    finders = []
+    dots = []
+    dot_r = DOT / 2
+    for y, row in enumerate(matrix):
+        for x, on in enumerate(row):
+            if not on:
+                continue
+            if is_finder(x, y, n):
+                finders.append(f"M{x + BORDER} {y + BORDER}h1v1h-1z")
+            else:
+                cx = x + BORDER + 0.5
+                cy = y + BORDER + 0.5
+                dots.append(f'<circle cx="{cx}" cy="{cy}" r="{dot_r}"/>')
     return f"""<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="{total * SCALE}" height="{total * SCALE}" viewBox="0 0 {total} {total}" shape-rendering="crispEdges">
+<svg xmlns="http://www.w3.org/2000/svg" width="{total * SCALE}" height="{total * SCALE}" viewBox="0 0 {total} {total}">
   <title>Criterion Real Estate business card</title>
   <rect width="{total}" height="{total}" fill="{light}"/>
-  <path fill="{dark}" d="{symbol}"/>
-  <rect x="{origin}" y="{origin}" width="{badge}" height="{badge}" rx="1.4" fill="{light}"/>
-  <svg x="{origin + pad}" y="{origin + pad}" width="{inner}" height="{inner}" viewBox="{view_box}" preserveAspectRatio="xMidYMid meet" color="{dark}" shape-rendering="geometricPrecision">
+  <path fill="{dark}" shape-rendering="crispEdges" d="{''.join(finders)}"/>
+  <g fill="{dark}" shape-rendering="geometricPrecision">
+    {''.join(dots)}
+  </g>
+  <circle cx="{center}" cy="{center}" r="{radius + 0.08}" fill="none" stroke="{dark}" stroke-width="0.06"/>
+  <circle cx="{center}" cy="{center}" r="{radius}" fill="{light}"/>
+  <svg x="{origin + pad}" y="{origin + pad}" width="{inner}" height="{inner}" viewBox="{view_box}" preserveAspectRatio="xMidYMid meet" color="{dark}">
     {colored}
   </svg>
 </svg>
@@ -151,36 +156,40 @@ def compose_svg(symbol: str, view_box: str, mark: str, dark: str, light: str) ->
 
 
 def render_png(matrix, glyph: Image.Image, dark: tuple, light: tuple) -> Image.Image:
-    modules = len(matrix)
-    total = modules + BORDER * 2
+    n = len(matrix)
+    total = n + BORDER * 2
     size = total * SCALE
     image = Image.new("RGB", (size, size), light)
     draw = ImageDraw.Draw(image)
+    dot = DOT * SCALE
+    inset = (SCALE - dot) / 2
     for y, row in enumerate(matrix):
         for x, on in enumerate(row):
             if not on:
                 continue
             x0 = (x + BORDER) * SCALE
             y0 = (y + BORDER) * SCALE
-            draw.rectangle((x0, y0, x0 + SCALE, y0 + SCALE), fill=dark)
-    badge_px = BADGE * SCALE
-    origin = (BORDER + (modules - BADGE) / 2) * SCALE
-    radius = int(1.4 * SCALE)
-    draw.rounded_rectangle(
-        (origin, origin, origin + badge_px, origin + badge_px),
-        radius=radius,
-        fill=light,
+            if is_finder(x, y, n):
+                draw.rectangle((x0, y0, x0 + SCALE, y0 + SCALE), fill=dark)
+            else:
+                draw.ellipse((x0 + inset, y0 + inset, x0 + inset + dot, y0 + inset + dot), fill=dark)
+    origin = (BORDER + (n - BADGE) / 2) * SCALE
+    disc = BADGE * SCALE
+    center = origin + disc / 2
+    ring = 0.08 * SCALE
+    draw.ellipse(
+        (center - disc / 2 - ring, center - disc / 2 - ring, center + disc / 2 + ring, center + disc / 2 + ring),
+        outline=dark,
+        width=max(2, round(0.06 * SCALE)),
     )
-    pad = 1.7 * SCALE
-    inner = int(badge_px - pad * 2)
-    fitted = Image.new("L", (inner, inner), 0)
+    draw.ellipse((origin, origin, origin + disc, origin + disc), fill=light)
+    inner = int(disc * 0.62)
     gw, gh = glyph.size
-    scale = min(inner / gw, inner / gh)
-    nw, nh = max(1, round(gw * scale)), max(1, round(gh * scale))
+    fitted = min(inner / gw, inner / gh)
+    nw, nh = max(1, round(gw * fitted)), max(1, round(gh * fitted))
     resized = glyph.resize((nw, nh), Image.Resampling.LANCZOS)
-    fitted.paste(resized, ((inner - nw) // 2, (inner - nh) // 2))
-    ink = Image.new("RGB", (inner, inner), dark)
-    image.paste(ink, (round(origin + pad), round(origin + pad)), fitted)
+    ink = Image.new("RGB", (nw, nh), dark)
+    image.paste(ink, (round(origin + (disc - nw) / 2), round(origin + (disc - nh) / 2)), resized)
     return image
 
 
@@ -229,33 +238,64 @@ def vcard(photo: bytes) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
-def decode(path: Path) -> str:
-    """zbar reads the black-on-white marks. zxing also reads white-on-black."""
-    cleanup = None
-    target = path
-    if path.suffix == ".svg":
-        target = path.with_suffix(".decode.png")
-        cleanup = target
-        subprocess.check_call(
-            ["rsvg-convert", "-w", "1960", "-h", "1960", "-o", str(target), str(path)]
-        )
-    try:
-        zbar = subprocess.run(
-            ["zbarimg", "--raw", "-q", str(target)],
-            capture_output=True,
-            text=True,
-        )
-        text = zbar.stdout.strip()
-        if text == URL:
-            return text
-        import zxingcpp
-        from PIL import Image
+def read_zxing(image: Image.Image) -> str:
+    import zxingcpp
 
-        hits = zxingcpp.read_barcodes(Image.open(target).convert("RGB"))
-        return hits[0].text if hits else ""
-    finally:
-        if cleanup:
-            cleanup.unlink(missing_ok=True)
+    hits = zxingcpp.read_barcodes(image.convert("RGB"))
+    return hits[0].text if hits else ""
+
+
+def read_zbar(path: Path) -> str:
+    result = subprocess.run(
+        ["zbarimg", "--raw", "-q", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def expect(label: str, found: str) -> None:
+    ok = found == URL
+    print(f"{'ok' if ok else 'FAIL'}  {label}: {found or '(none)'}")
+    if not ok:
+        raise SystemExit(f"{label} decoded {found!r}")
+
+
+def scan_image(label: str, image: Image.Image, *, zbar: bool) -> None:
+    """zxing always. zbar on black-on-white directly, and on an inverted copy of white-on-black."""
+    expect(f"zxing {label}", read_zxing(image))
+    probe = Path("/tmp") / f"qr-scan-{label.replace(' ', '-')}.png"
+    image.save(probe)
+    if zbar:
+        expect(f"zbar {label}", read_zbar(probe))
+    else:
+        inverted = Image.eval(image.convert("RGB"), lambda v: 255 - v)
+        inverted.save(probe)
+        expect(f"zbar inverted {label}", read_zbar(probe))
+    probe.unlink(missing_ok=True)
+
+
+def scan_file(path: Path) -> None:
+    from PIL import ImageFilter
+
+    light = "on-black" not in path.name
+    if path.suffix == ".svg":
+        raster = path.with_suffix(".decode.png")
+        subprocess.check_call(["rsvg-convert", "-w", "2352", "-h", "2352", "-o", str(raster), str(path)])
+        image = Image.open(raster).convert("RGB")
+        raster.unlink(missing_ok=True)
+        kind = "svg"
+    else:
+        image = Image.open(path).convert("RGB")
+        kind = "png"
+        if image.size[0] < 2200 or image.size[1] < 2200:
+            raise SystemExit(f"{path.name} is {image.size}, need at least 2200px")
+    scan_image(f"{kind} full {path.name}", image, zbar=light)
+    # About 0.85 inch on a business card at 300 dpi.
+    card = image.resize((255, 255), Image.Resampling.LANCZOS)
+    scan_image(f"card {path.name}", card, zbar=light)
+    blurred = card.filter(ImageFilter.GaussianBlur(radius=0.8))
+    scan_image(f"blur {path.name}", blurred, zbar=light)
 
 
 def main() -> None:
@@ -264,30 +304,26 @@ def main() -> None:
     view_box, mark = trace_o(glyph)
     qr = segno.make(URL, error="h")
     matrix = [[bool(cell) for cell in row] for row in qr.matrix]
-    symbol = module_path(matrix, BORDER)
     OUT.mkdir(parents=True, exist_ok=True)
     VCF.parent.mkdir(parents=True, exist_ok=True)
     files = {
-        OUT / "card-qr.svg": compose_svg(symbol, view_box, mark, "#000000", "#ffffff"),
-        OUT / "card-qr-on-black.svg": compose_svg(symbol, view_box, mark, "#ffffff", "#000000"),
+        OUT / "card-qr.svg": compose_svg(matrix, view_box, mark, "#000000", "#ffffff"),
+        OUT / "card-qr-on-black.svg": compose_svg(matrix, view_box, mark, "#ffffff", "#000000"),
     }
     for path, text in files.items():
         path.write_text(text)
     render_png(matrix, glyph, (0, 0, 0), (255, 255, 255)).save(OUT / "card-qr.png", "PNG")
     render_png(matrix, glyph, (255, 255, 255), (0, 0, 0)).save(OUT / "card-qr-on-black.png", "PNG")
     VCF.write_bytes(vcard(contact_photo(glyph)).encode("utf-8"))
-    area = BADGE * BADGE / (41 * 41)
-    print(f"version {qr.version}-{qr.error} badge area {area:.1%}")
+    area = (BADGE ** 2) / (41 * 41)
+    print(f"version {qr.version}-{qr.error} medallion area {area:.1%} dot {DOT}")
     for path in (
         OUT / "card-qr.svg",
         OUT / "card-qr.png",
         OUT / "card-qr-on-black.svg",
         OUT / "card-qr-on-black.png",
     ):
-        found = decode(path)
-        print(path.name, found)
-        if found != URL:
-            raise SystemExit(f"{path.name} decoded {found!r}")
+        scan_file(path)
 
 
 if __name__ == "__main__":
