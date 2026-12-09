@@ -1,4 +1,4 @@
-import { copyFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import { DESCRIPTION, TITLE, site } from "./site.config.js";
@@ -67,6 +67,32 @@ export default defineConfig({
         return html
           .replaceAll('href="./favicon.png"', 'href="/home-value/favicon.png"')
           .replaceAll('src="./criterion-logo.png"', 'src="/home-value/criterion-logo.png"');
+      },
+    },
+    {
+      name: "buyer-hub-endpoint",
+      // public/buy is static so a custom domain can use relative paths.
+      // The lead URL stays in site.config.js and is injected here, not hardcoded.
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          const pathOnly = (req.url || "").split("?")[0];
+          if (pathOnly !== "/home-value/buy/hub.js" && pathOnly !== "/buy/hub.js") return next();
+          const raw = readFileSync(resolve("public/buy/hub.js"), "utf8");
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(raw.replaceAll("__LEAD_ENDPOINT_JSON__", JSON.stringify(site.leadEndpoint)));
+        });
+      },
+      closeBundle() {
+        const file = resolve("dist/buy/hub.js");
+        const next = readFileSync(file, "utf8").replaceAll(
+          "__LEAD_ENDPOINT_JSON__",
+          JSON.stringify(site.leadEndpoint),
+        );
+        if (next.includes("__LEAD_ENDPOINT_JSON__") || !next.includes(site.leadEndpoint)) {
+          throw new Error("Buyer hub lead endpoint was not injected from site.config.js");
+        }
+        writeFileSync(file, next);
       },
     },
     {

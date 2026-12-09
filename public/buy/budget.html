@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>What does my budget buy? | Criterion Real Estate</title>
+  <meta name="description" content="Turn a monthly payment into a rough price range for homes in CT &amp; NY. Estimates only.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="img/o-mark.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="budget">
+  <div class="page">
+    <header class="top">
+      <a class="back" id="back" href="index.html"><span class="c"><svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="#1F2623" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 8l6 6"/></svg></span>Back</a>
+    </header>
+    <main class="pad">
+      <h2 style="margin-top:14px">What does my budget buy?</h2>
+      <p class="sub">Type a monthly payment to see a price range and typical homes by town.</p>
+      <div class="hp" aria-hidden="true"><label for="company_website">Company website</label><input id="company_website" name="company_website" type="text" tabindex="-1" autocomplete="off"></div>
+      <label class="field budget-field"><span>Monthly payment</span><input id="monthly" inputmode="numeric" autocomplete="off" placeholder="$4,185" aria-describedby="about budget-note"></label>
+      <p class="about" id="about" hidden></p>
+      <div id="bands"></div>
+      <p class="error" id="budget-error" role="alert" hidden></p>
+      <p class="legal" id="budget-note">Estimates only. A monthly payment becomes a rough price with a 30 year loan, 20 percent down, and a sample 6.75 percent rate. Taxes and insurance are a rough allowance. Based on recent area averages only. Not a valuation or pre-approval. Your loan officer will confirm what you can afford.</p>
+      <div style="margin-top:24px"><button class="btn" id="use-range" type="button" disabled>Use this range for my alerts</button></div>
+    </main>
+    <div class="grow"></div>
+    <footer class="foot">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M9 13.2h6M9 16.4h6"/></svg>
+      <span>Equal Housing Opportunity · Licensed in CT &amp; NY</span>
+    </footer>
+  </div>
+  <script src="hub.js"></script>
+</body>
+</html>
