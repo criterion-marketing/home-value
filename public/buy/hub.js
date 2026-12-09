@@ -143,7 +143,7 @@
 
   function addressLine(state) {
     var towns = (state.towns || []).filter(Boolean).join(", ");
-    var line = towns ? "Buyer search: " + towns + ", CT & NY" : "Buyer search, CT & NY";
+    var line = towns ? "Buyer search: " + towns + ", CT" : "Buyer search, CT";
     return line.slice(0, 300);
   }
 
