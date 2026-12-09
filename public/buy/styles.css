@@ -69,16 +69,6 @@ a { color: inherit; }
   gap: 12px;
 }
 .logo { height: 30px; width: auto; }
-.top-side { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
-.phone {
-  color: var(--ink);
-  font-size: 13.5px;
-  font-weight: 650;
-  text-decoration: none;
-  letter-spacing: -0.01em;
-}
-.phone:hover { color: var(--sage-d); }
-.loc { font-size: 13px; color: var(--mute); font-weight: 500; }
 
 .back {
   display: inline-flex;
