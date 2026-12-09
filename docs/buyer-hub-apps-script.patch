@@ -1,0 +1,163 @@
+--- a/Code.gs
++++ b/Code.gs
+@@ -41,6 +41,14 @@
+  *  New scopes: script.external_request (Quo API) and script.scriptapp (the time trigger).
+  *  Paul's email and the lead email (dan+gunther@criterion-re.com) are sent by TraCy, not here.
+  *
++ * Buyer hub (source "buyer-hub", lead_type "buyer"):
++ *  - lead_event is signup, budget, or discovery. A street address is not required.
++ *  - signup and discovery alert Daniel by email and text, labeled Buyer Hub.
++ *    A discovery alert includes the day and time from notes ("Call: ...").
++ *  - Only signup sends the Buyer Hub thank-you text (consent, 9 AM to 8 PM ET, AUTO_TEXT_MODE).
++ *  - budget is stored and does not text or email.
++ *  - results_url may be any https link, so the guide URL follows the host that served the page.
++ *
+  * Deploy: Execute as "Me" (dan@durantehomegroup.com), Who has access "Anyone".
+  */
+ 
+@@ -159,7 +167,10 @@
+       range.setValues([row]);
+       SpreadsheetApp.flush();
+       cache.put(dupKey, id, 120);
+-      if (bg) follow = { row: r, id: id };
++      // Buyer hub signup and discovery get the instant follow-up. Budget rows are stored only.
++      if (bg || (lead.source === 'buyer-hub' && (lead.lead_event === 'signup' || lead.lead_event === 'discovery'))) {
++        follow = { row: r, id: id };
++      }
+     } finally {
+       lock.releaseLock();
+     }
+@@ -214,8 +225,11 @@
+   var qs = str_(d.quiz_score);
+   o.quiz_score = /^\d{1,2}$/.test(qs) && Number(qs) <= 16 ? qs : '';
+   if (o.renting && ['Yes', 'No'].indexOf(o.renting) < 0) o.renting = '';
+-  // Only our own personal-link format is kept, because it gets texted back to the lead.
+-  if (o.results_url && !(o.results_url.indexOf(BG_URL_PREFIX) === 0 &&
++  // Buyer-guide keeps only its own personal-link format, because it gets texted back.
++  // Buyer hub may send the guide URL of whatever host served the page.
++  if (o.source === 'buyer-hub') {
++    if (o.results_url && !/^https:\/\/\S+$/.test(o.results_url)) o.results_url = '';
++  } else if (o.results_url && !(o.results_url.indexOf(BG_URL_PREFIX) === 0 &&
+       /^[A-Za-z0-9_-]+$/.test(o.results_url.slice(BG_URL_PREFIX.length)))) o.results_url = '';
+   return o;
+ }
+@@ -225,6 +239,8 @@
+     // The Buyer Guide asks for no address; it needs its results id and a known step instead.
+     if (!/^[a-z0-9]{4,16}$/.test(l.results_id)) return 'results_id_invalid';
+     if (['signup', 'details'].indexOf(l.lead_event) < 0) return 'lead_event_invalid';
++  } else if (l.source === 'buyer-hub') {
++    if (['signup', 'budget', 'discovery'].indexOf(l.lead_event) < 0) return 'lead_event_invalid';
+   } else if (!l.address) return 'address_required';
+   var digits = l.phone.replace(/\D/g, '');
+   if (digits.length < 10) return 'phone_invalid';
+@@ -585,7 +601,65 @@
+   return /^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F'.\-]{0,29}$/.test(f) ? f : 'there';
+ }
+ 
++function isHubRow_(row) {
++  return String(row.source || '') === 'buyer-hub';
++}
++
++function hubCallWhen_(notes) {
++  var m = /Call:\s*([^|]+)/.exec(String(notes || ''));
++  return m ? String(m[1] || '').trim() : '';
++}
++
++function hubLeadText_(row) {
++  var first = firstName_(row.name);
++  var link = row.resultsurl || '';
++  var msg = 'Thanks, ' + first + '! We got your info. Your Criterion Buyer Guide is on its way';
++  msg += link ? ': ' + link : '.';
++  return msg + '\nCriterion Real Estate';
++}
++
++function hubDanielText_(row, status) {
++  var call = hubCallWhen_(row.notes);
++  var head = row.leadevent === 'discovery' ? 'Buyer Hub discovery call' : 'New Buyer Hub lead';
++  var msg = head + ': ' + (row.name || 'no name') + ', ' + prettyPhone_(row.phone);
++  if (row.email) msg += ', ' + row.email;
++  msg += '. Source: Buyer Hub.';
++  if (row.leadevent === 'discovery') msg += ' Requested ' + (call || 'a time') + '.';
++  if (row.notes) msg += ' Submitted: ' + row.notes;
++  msg += ' Thank-you text: ' + status + '.';
++  return msg + '\nCriterion Real Estate';
++}
++
++function hubDanielEmailBody_(row, status) {
++  var call = hubCallWhen_(row.notes);
++  var ss = SpreadsheetApp.openById(SHEET_ID);
++  var lines = [];
++  if (row.leadevent === 'discovery') {
++    lines.push((row.name || 'Someone') + ' requested a Buyer Hub discovery call.');
++    lines.push('Requested: ' + (call || 'not given'));
++  } else {
++    lines.push((row.name || 'Someone') + ' just signed up through the Buyer Hub.');
++  }
++  lines.push(
++    'Phone: ' + prettyPhone_(row.phone),
++    'Email: ' + (row.email || 'not given'),
++    'SMS consent: ' + (row.smsconsent || 'No'),
++    'Submitted: ' + (row.submittedet || '') + ' ET',
++    'Source: Buyer Hub',
++    'Lead event: ' + (row.leadevent || ''),
++    'Guide: ' + (row.resultsurl || ''),
++    'Thank-you text: ' + status,
++    '',
++    'Everything they submitted:',
++    row.notes || '(no notes)',
++    '',
++    'Sheet: ' + ss.getUrl()
++  );
++  return lines.join('\n');
++}
++
+ function leadText_(row) {
++  if (isHubRow_(row)) return hubLeadText_(row);
+   var url = row.resultsurl;
+   var plan = url
+     ? (row.quizscore ? "Here's your plan with your quiz results and cost worksheet: " : "Here's your personal Buyer Guide link: ") + url
+@@ -596,6 +670,7 @@
+ }
+ 
+ function danielText_(row, status) {
++  if (isHubRow_(row)) return hubDanielText_(row, status);
+   var quiz = row.quizscore ? ' Quiz ' + row.quizscore + '/16' + (row.quizband ? ' (' + row.quizband + ')' : '') + '.' : '';
+   return 'New Buyer Guide lead: ' + (row.name || 'no name') + ', ' + prettyPhone_(row.phone) + (row.email ? ', ' + row.email : '') +
+     '. Source: ' + (row.source || 'Buyer Guide') + (row.agent === 'Paul' ? " \u2013 Paul's lead" : '') + '.' + quiz +
+@@ -603,6 +678,7 @@
+ }
+ 
+ function danielEmailBody_(row, status, extra) {
++  if (isHubRow_(row)) return hubDanielEmailBody_(row, status);
+   var ss = SpreadsheetApp.openById(SHEET_ID);
+   var lines = [];
+   if (extra) lines.push(extra, '');
+@@ -683,14 +759,25 @@
+   if (mode === 'off') return;
+   var sheet = tab_(), c = cols_(sheet), now = new Date();
+   var row = getRow_(sheet, r);
+-  var status = bgLeadText_(sheet, r, c, row, mode, now);
+-  setCell_(sheet, r, c, 'Auto Text', status);
++  var hub = isHubRow_(row);
++  var status;
++  if (hub && row.leadevent !== 'signup') {
++    status = 'skipped: discovery call, no guide text';
++    setCell_(sheet, r, c, 'Auto Text', status);
++  } else {
++    status = bgLeadText_(sheet, r, c, row, mode, now);
++    setCell_(sheet, r, c, 'Auto Text', status);
++  }
+   var nice = status === 'queued' ? 'queued for 9 AM (quiet hours)' : status;
+ 
+   var alerted = [];
+   var test = mode === 'test' ? 'TEST: ' : '';
++  var title = hub
++    ? (row.leadevent === 'discovery' ? 'Buyer Hub discovery call' : 'New Buyer Hub lead')
++    : 'New Buyer Guide lead';
++  var sourceLabel = row.source || (hub ? 'Buyer Hub' : 'Buyer Guide');
+   try {
+-    MailApp.sendEmail({ to: DANIEL_EMAIL, subject: test + 'New Buyer Guide lead: ' + (row.name || 'no name') + ' (' + (row.source || 'Buyer Guide') + ')',
++    MailApp.sendEmail({ to: DANIEL_EMAIL, subject: test + title + ': ' + (row.name || 'no name') + ' (' + sourceLabel + ')',
+       body: danielEmailBody_(row, nice), name: 'Criterion Lead Alerts' });
+     alerted.push('email');
+   } catch (x) { console.error(x && x.stack || x); alerted.push('email failed'); }

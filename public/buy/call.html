@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Request a discovery call | Criterion Real Estate</title>
+  <meta name="description" content="Request a quick call with Daniel Durante, Broker, about your home search in CT &amp; NY.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="img/o-mark.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="call">
+  <div class="page">
+    <header class="top">
+      <a href="index.html" aria-label="Criterion Real Estate, home"><img class="logo" src="img/logo-flat.png" alt="Criterion Real Estate" width="1400" height="321"></a>
+      <div class="top-side">
+        <a class="phone" href="tel:+14758975114">(475) 897-5114</a>
+        <span class="loc">CT &amp; NY</span>
+      </div>
+    </header>
+    <div class="dim" id="dim">
+      <div class="pad dim-copy">
+        <p class="eyebrow">Free SmartMLS alerts · CT &amp; NY</p>
+        <h1>Get new listings the moment they hit the MLS</h1>
+        <p class="sub">Tell us what you're looking for and we'll email you free alerts.</p>
+      </div>
+    </div>
+    <div class="sheet" id="call-sheet">
+      <div class="handle" aria-hidden="true"></div>
+      <form id="call-form" novalidate>
+        <div class="hp" aria-hidden="true"><label for="company_website">Company website</label><input id="company_website" name="company_website" type="text" tabindex="-1" autocomplete="off"></div>
+        <div class="sheet-h">
+          <h2>Request a discovery call</h2>
+          <a class="x" id="close" href="index.html" aria-label="Close">
+            <svg width="14" height="14" viewBox="0 0 14 14" stroke="#1F2623" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12"/></svg>
+          </a>
+        </div>
+        <p class="sub" style="font-size:15px;margin-top:8px">A quick, no-pressure call with Daniel Durante, Broker, to talk through your search.</p>
+        <div class="stack">
+          <label class="field"><span>Name</span><input id="call-name" name="name" autocomplete="name" placeholder="Alex Morgan"></label>
+          <label class="field"><span>Email</span><input id="call-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="alex.morgan@example.com"></label>
+          <label class="field"><span>Mobile phone</span><input id="call-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(203) 555-0148"></label>
+        </div>
+        <div class="lab" style="margin:16px 0 10px">Preferred day</div>
+        <div class="days" id="days" role="group" aria-label="Preferred day"></div>
+        <div class="lab" style="margin:18px 0 10px">Preferred time</div>
+        <div class="seg" id="times" role="group" aria-label="Preferred time">
+          <button type="button" class="chip" data-time="Morning" aria-pressed="false">Morning</button>
+          <button type="button" class="chip" data-time="Afternoon" aria-pressed="false">Afternoon</button>
+          <button type="button" class="chip" data-time="Evening" aria-pressed="false">Evening</button>
+        </div>
+        <p class="error" id="call-error" role="alert" hidden></p>
+        <div style="margin-top:18px"><button class="btn" id="request-call" type="submit">Request my call</button></div>
+        <p class="fine" style="font-size:13.5px;color:var(--sage-d);font-weight:600;margin-top:14px">We'll text you to confirm.</p>
+        <p class="fine" style="font-size:11.5px;margin-top:6px">By requesting, you agree to receive texts about your call. Reply STOP to opt out.</p>
+      </form>
+      <div id="booked" hidden>
+        <div class="bubble-row">
+          <img class="bubble-mark" src="img/o-mark.png" alt="">
+          <p class="bubble">You're booked! Daniel will text you shortly to confirm your discovery call time.</p>
+        </div>
+        <p class="who">Text message</p>
+        <div class="received">
+          <div class="tick" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5B7590" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+          <div>
+            <b>Request received</b>
+            <span id="booked-when"></span>
+          </div>
+        </div>
+        <div style="margin-top:28px"><a class="btn" href="thanks.html">Done</a></div>
+      </div>
+    </div>
+    <footer class="foot">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M9 13.2h6M9 16.4h6"/></svg>
+      <span>Equal Housing Opportunity · Licensed in CT &amp; NY</span>
+    </footer>
+  </div>
+  <script src="hub.js"></script>
+</body>
+</html>

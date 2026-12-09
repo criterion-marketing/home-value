@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Start your alerts | Criterion Real Estate</title>
+  <meta name="description" content="Tell us where to send free SmartMLS alerts for homes in CT &amp; NY.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="img/o-mark.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="signup">
+  <div class="page">
+    <header class="top">
+      <a class="back" id="back" href="index.html"><span class="c"><svg width="10" height="16" viewBox="0 0 10 16" fill="none" stroke="#1F2623" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2 2 8l6 6"/></svg></span>Back</a>
+      <span class="step" id="step-label">Step 1 of 2</span>
+    </header>
+    <div class="prog" aria-hidden="true"><i id="prog" style="width:50%"></i></div>
+    <form id="signup" novalidate>
+      <div class="hp" aria-hidden="true"><label for="company_website">Company website</label><input id="company_website" name="company_website" type="text" tabindex="-1" autocomplete="off"></div>
+      <section id="step-1">
+        <div class="pad">
+          <h2 style="margin-top:30px">Let's start with you</h2>
+          <p class="sub">Where should we send your alerts?</p>
+          <div class="sec">
+            <label class="lab" for="name">Name</label>
+            <input class="textin" id="name" name="name" autocomplete="name" placeholder="Alex Morgan">
+          </div>
+          <div class="sec" style="margin-top:20px">
+            <label class="lab" for="email">Email</label>
+            <input class="textin" id="email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="alex.morgan@example.com">
+            <p class="fine left">Your first alert arrives here.</p>
+          </div>
+          <div class="sec" style="margin-top:20px">
+            <label class="lab" for="phone">Mobile</label>
+            <input class="textin" id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(203) 555-0148">
+          </div>
+          <label class="consent">
+            <input id="sms" name="sms" type="checkbox">
+            <span>Yes, you can text me about new listings and my Buyer Guide. Reply STOP to opt out. Msg and data rates may apply.</span>
+          </label>
+          <p class="error" id="form-error" role="alert" hidden></p>
+        </div>
+        <div class="grow"></div>
+        <div class="cta tight">
+          <button class="btn" type="submit">Continue</button>
+          <p class="fine">Step 2 takes about 30 seconds.</p>
+        </div>
+      </section>
+      <section id="step-2" hidden>
+        <div class="pad">
+          <h2 style="margin-top:30px">What are you looking for?</h2>
+          <p class="sub">We'll match new listings to this.</p>
+          <div class="sec" style="margin-top:22px">
+            <div class="lab">Bedrooms</div>
+            <div class="seg" role="group" aria-label="Bedrooms">
+              <button type="button" class="chip" data-key="beds" data-value="1+" aria-pressed="false">1+</button>
+              <button type="button" class="chip" data-key="beds" data-value="2+" aria-pressed="false">2+</button>
+              <button type="button" class="chip" data-key="beds" data-value="3+" aria-pressed="false">3+</button>
+              <button type="button" class="chip" data-key="beds" data-value="4+" aria-pressed="false">4+</button>
+            </div>
+          </div>
+          <div class="sec" style="margin-top:20px">
+            <div class="lab"><span>Price range</span><a class="lab-link" href="budget.html?from=signup.html">What a payment buys</a></div>
+            <div class="two">
+              <label class="field"><span>Min</span><input data-money="priceMin" inputmode="numeric" autocomplete="off" aria-label="Minimum price" placeholder="$450,000"></label>
+              <label class="field"><span>Max</span><input data-money="priceMax" inputmode="numeric" autocomplete="off" aria-label="Maximum price" placeholder="$700,000"></label>
+            </div>
+          </div>
+          <div class="sec" style="margin-top:20px">
+            <div class="lab">Towns <small>Choose any</small></div>
+            <div class="chips">
+              <button type="button" class="chip" data-key="towns" data-value="Norwalk" aria-pressed="false">Norwalk</button>
+              <button type="button" class="chip" data-key="towns" data-value="Stamford" aria-pressed="false">Stamford</button>
+              <button type="button" class="chip" data-key="towns" data-value="Fairfield" aria-pressed="false">Fairfield</button>
+              <button type="button" class="chip" data-key="towns" data-value="Danbury" aria-pressed="false">Danbury</button>
+              <button type="button" class="chip" data-key="towns" data-value="Greenwich" aria-pressed="false">Greenwich</button>
+              <button type="button" class="chip" data-key="towns" data-value="Bridgeport" aria-pressed="false">Bridgeport</button>
+              <span data-custom-towns></span>
+              <button type="button" class="chip add" data-add-town>+ Add town</button>
+            </div>
+            <div class="town-row" data-town-row hidden>
+              <input data-town-input aria-label="Town name" maxlength="40" placeholder="Town name">
+              <button type="button" data-town-go>Add</button>
+            </div>
+            <p class="error" id="town-error" role="alert" hidden></p>
+          </div>
+          <div class="sec" style="margin-top:20px">
+            <div class="lab">Must-haves</div>
+            <div class="chips">
+              <button type="button" class="chip" data-key="mustHaves" data-value="2+ baths" aria-pressed="false">2+ baths</button>
+              <button type="button" class="chip" data-key="mustHaves" data-value="Garage" aria-pressed="false">Garage</button>
+              <button type="button" class="chip" data-key="mustHaves" data-value="Central air" aria-pressed="false">Central air</button>
+              <button type="button" class="chip" data-key="mustHaves" data-value="Single level" aria-pressed="false">Single level</button>
+            </div>
+          </div>
+          <div class="card sec" style="margin-top:22px" data-wish>
+            <div class="toggle">
+              <div><div class="t">Add a wish list</div><div class="d">Optional</div></div>
+              <button type="button" class="sw" role="switch" aria-checked="true" aria-label="Add a wish list"></button>
+            </div>
+            <div class="chips wish-picks">
+              <button type="button" class="chip" data-key="wishlist" data-value="Yard" aria-pressed="false">Yard</button>
+              <button type="button" class="chip" data-key="wishlist" data-value="Home office" aria-pressed="false">Home office</button>
+              <button type="button" class="chip" data-key="wishlist" data-value="Updated kitchen" aria-pressed="false">Updated kitchen</button>
+            </div>
+          </div>
+          <p class="error" id="step2-error" role="alert" hidden></p>
+        </div>
+        <div class="cta tight">
+          <button class="btn" id="submit-alerts" type="submit">Start my alerts</button>
+          <p class="fine">Free. Unsubscribe anytime.</p>
+          <div class="note">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B7590" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/></svg>
+            <span>Your free Criterion Buyer Guide is on its way. It's reading, not another form. Go through it at your own pace.</span>
+          </div>
+        </div>
+      </section>
+    </form>
+    <footer class="foot">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M9 13.2h6M9 16.4h6"/></svg>
+      <span>Equal Housing Opportunity · Licensed in CT &amp; NY</span>
+    </footer>
+  </div>
+  <script src="hub.js"></script>
+</body>
+</html>
